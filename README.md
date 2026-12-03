@@ -162,8 +162,8 @@ python scripts/smoke_stdio.py
      TJW_SUBSCRIPTION_ID=...
 
 3. 按你所在宿主注册这个 stdio 服务，服务名用 tianji-power：
-   - DeepSeek Harness：用仓库里的 dsh-bundles/tianji-power，把其中 <REPO_DIR> 换成
-     ~/mcp/tianji-power-mcp 后装进 profile
+   - DeepSeek Harness：按 git 规格 github:txZheng/tianji-power-mcp#path:dsh-bundles/tianji-power
+     装 bundle，服务注册写在 profile 的 cordis.patch.yml（见下文 DeepSeek Harness 一节）
    - WorkBuddy：写进 ~/.workbuddy/mcp.json 的 mcpServers
    - Claude Desktop / Cursor：写进各自的 mcpServers 配置
    启动参数统一为：
@@ -191,21 +191,28 @@ agent 执行过程中可能会请你确认路径、Key、以及是否写入宿�
 
 ### DeepSeek Harness
 
-仓库里的 [`dsh-bundles/tianji-power`](dsh-bundles/tianji-power) 是一个可直接安装的 bundle（配置型，不含 JS 代码）。安装后由 `dsh-mcp-client` 按补丁里的配置拉起服务：
+仓库里的 [`dsh-bundles/tianji-power`](dsh-bundles/tianji-power) 是一个纯元数据 bundle（locale / 图标 / 文档，不含 JS 代码），按 git 规格直接安装：
 
-```yaml
-# dsh-bundles/tianji-power/cordis.patch.yml（把 <REPO_DIR> 换成你的实际路径）
-dsh-mcp-client:
-  servers:
-    power:
-      serverName: power
-      transport: stdio
-      command: <REPO_DIR>/.venv/bin/python
-      args: ["-m", "tianji_power_mcp.server"]
-      cwd: <REPO_DIR>
+```
+github:txZheng/tianji-power-mcp#path:dsh-bundles/tianji-power
 ```
 
-把该目录装进 profile（用 `plugin_manager` 的 `install_bundle`，或在 profile 的 `cordis.yml` 里合并这段补丁），重启会话后工具会以 `mcp__power__*` 的名字出现。
+MCP 服务注册放在 profile 层的 `cordis.patch.yml`（command 路径是宿主机特有的，所以不进 bundle）：
+
+```yaml
+- insert:
+    - id: tianji-power-mcp
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: power
+        transport: stdio
+        command: ~/mcp/tianji-power-mcp/.venv/bin/python   # 换成你的实际路径
+        args: ["-m", "tianji_power_mcp.server"]
+        cwd: ~/mcp/tianji-power-mcp
+        failOnStartupError: true
+```
+
+装好后重启，工具会以 `mcp__power__*` 的名字出现。
 
 ### WorkBuddy
 
