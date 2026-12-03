@@ -10,7 +10,7 @@
 
 ### 变更
 
-- DSH bundle 改造为纯元数据包：`dsh-bundles/tianji-power` 不再携带 `cordis.patch.yml`——其中 `<REPO_DIR>` 是宿主机路径模板，无法随包分发，此前需要手工替换后才能部署。现在 bundle 可直接按 git 规格安装（`github:txZheng/tianji-power-mcp#path:dsh-bundles/tianji-power`），MCP 服务注册改放到 profile 层 `cordis.patch.yml`（与 mcp-zhuanbao 同一机制），README 的 DeepSeek Harness 一节同步更新
+- DSH bundle 改造为纯元数据包：`dsh-bundles/tianji-power` 的 `cordis.patch.yml` 置为空列表——其中 `<REPO_DIR>` 是宿主机路径模板，无法随包分发，此前需要手工替换后才能部署（bundle 清单要求声明 `dsh.bundle.patch`，故保留空文件）。现在 bundle 可直接按 git 规格安装（`github:txZheng/tianji-power-mcp#path:dsh-bundles/tianji-power`），MCP 服务注册改放到 profile 层 `cordis.patch.yml`（与 mcp-zhuanbao 同一机制），README 的 DeepSeek Harness 一节同步更新
 
 ## [0.5.2] - 2026-11-20
 

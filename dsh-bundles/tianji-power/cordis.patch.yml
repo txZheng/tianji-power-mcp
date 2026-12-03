@@ -1,0 +1,4 @@
+# bundle 清单要求声明 dsh.bundle.patch，本文件刻意为空列表：
+# tianji-power 的 stdio command/cwd 是宿主机特有路径，不随包分发。
+# MCP 服务注册写在 profile 层的 cordis.patch.yml，见仓库 README「DeepSeek Harness」一节。
+[]

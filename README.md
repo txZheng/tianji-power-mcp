@@ -197,7 +197,7 @@ agent 执行过程中可能会请你确认路径、Key、以及是否写入宿�
 github:txZheng/tianji-power-mcp#path:dsh-bundles/tianji-power
 ```
 
-MCP 服务注册放在 profile 层的 `cordis.patch.yml`（command 路径是宿主机特有的，所以不进 bundle）：
+MCP 服务注册放在 profile 层的 `cordis.patch.yml`（command 路径是宿主机特有的，所以不进 bundle；bundle 自带的 patch 刻意保持为空列表）：
 
 ```yaml
 - insert:
