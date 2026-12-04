@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import math
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -109,9 +110,16 @@ class ResampleEnergyTest(unittest.TestCase):
     def test_hourly_rate_conservation(self):
         rows = load_rows()
         out = resample_1h_to_15min(rows)
-        self.assertEqual(
-            sum(row["tp"] * 0.25 for row in out),
-            sum(row["tp"] for row in rows),
+        # 阶跃保持把每小时速率拆成 4×0.25h；浮点求和顺序在不同 Python 版本
+        # 可能差 1 个 ULP（3.10 实测 3.5030992223999996e-16 vs 3.5030992224e-16），
+        # 用紧相对容差判定守恒，而不是依赖逐位相等。
+        self.assertTrue(
+            math.isclose(
+                sum(row["tp"] * 0.25 for row in out),
+                sum(row["tp"] for row in rows),
+                rel_tol=1e-12,
+                abs_tol=0.0,
+            )
         )
         # 非零样本：1.5 + 2.5 mm/hr × 1h = 8 条 × 0.25h 后仍是 4.0 mm
         synthetic = [

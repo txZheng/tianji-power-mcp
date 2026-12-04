@@ -25,7 +25,7 @@ from datetime import datetime
 from typing import Any, TYPE_CHECKING
 
 from . import power, pv
-from .derive import apparent_daytime, wind_at_height
+from .derive import apparent_daytime, parse_iso_datetime, wind_at_height
 from .window import CST
 
 if TYPE_CHECKING:  # 仅为类型标注，运行时不加载规则文件
@@ -75,7 +75,7 @@ def _parse_time(stamp: Any) -> datetime | None:
     if not stamp:
         return None
     try:
-        moment = datetime.fromisoformat(str(stamp))
+        moment = parse_iso_datetime(str(stamp))
     except (TypeError, ValueError):
         return None
     if moment.tzinfo is None:

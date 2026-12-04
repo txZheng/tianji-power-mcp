@@ -86,6 +86,16 @@ RESAMPLE_METHOD = "step_hold"
 RESAMPLE_DATA_GAP = "上游未授权 15min，由 1h 阶跃保持重采样"
 
 
+def parse_iso_datetime(text: str) -> datetime:
+    """解析 ISO 时间文本，兼容 Python 3.10。
+
+    3.10 的 ``datetime.fromisoformat`` 不接受 ``Z`` 后缀（3.11+ 才放宽）；
+    先把 UTC 的 ``Z`` 归一化为 ``+00:00`` 再解析，调用方原有的文本形状不受影响。
+    """
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
+    return datetime.fromisoformat(normalized)
+
+
 def _time_style(time_text: str) -> str:
     """按输入 time 的文本形状选择 isoformat 的 timespec，保证回写格式同构。"""
     clock = time_text.split("T", 1)[-1].split("+", 1)[0].split("-", 1)[0]
@@ -120,7 +130,7 @@ def resample_1h_to_15min(rows: list[dict], method: str = "step_hold") -> list[di
         if not isinstance(raw, str) or not raw:
             raise ValueError(f"第 {index} 行 time 非法: {raw!r}")
         try:
-            start = datetime.fromisoformat(raw)
+            start = parse_iso_datetime(raw)
         except ValueError as exc:
             raise ValueError(f"第 {index} 行 time 无法解析: {raw!r}") from exc
         timespec = _time_style(raw)
