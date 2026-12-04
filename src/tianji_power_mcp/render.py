@@ -215,6 +215,50 @@ def _three_day_outlook(
     }
 
 
+def _segment_time_spans(rulebook) -> dict[str, list[tuple[str, str]]]:
+    """从 rulebook 的 96 点 time_segments.point_map 纯推导各档时间范围。
+
+    - 分辨率与时段划分只取 rulebook 数据（resolution_minutes / point_map），不硬编码时段；
+    - 连续同档点合并为一段，半开区间 [start, end)：end 是段末最后一个点的结束时刻，
+      满 24 小时显示 "24:00" 而非 "00:00"；
+    - 不连续的多段按时间先后排列；point_map 是单日 96 点，不跨午夜。
+    """
+    ts = rulebook.data.get("time_segments", {}) or {}
+    point_map = ts.get("point_map", []) or []
+    flat: list[str] = []
+    for row in point_map:
+        if isinstance(row, list):
+            flat.extend(str(item) for item in row)
+        elif row is not None:
+            flat.append(str(row))
+
+    resolution = ts.get("resolution_minutes", 15)
+    try:
+        step = int(resolution)
+    except (TypeError, ValueError):
+        step = 15
+    if step <= 0:
+        step = 15
+
+    def clock(index: int) -> str:
+        minutes = index * step
+        if minutes >= 24 * 60:
+            return "24:00"
+        hour, minute = divmod(minutes, 60)
+        return f"{hour:02d}:{minute:02d}"
+
+    spans: dict[str, list[tuple[str, str]]] = {}
+    index = 0
+    while index < len(flat):
+        code = flat[index]
+        end = index + 1
+        while end < len(flat) and flat[end] == code:
+            end += 1
+        spans.setdefault(code, []).append((clock(index), clock(end)))
+        index = end
+    return spans
+
+
 def _day_ahead_trading_brief(
     series,
     window,
@@ -257,7 +301,19 @@ def _day_ahead_trading_brief(
         declared_quantile=declared_quantile,
         time_init=init,
     )
-    segments, totals = out["segments"], out["daily"]
+    spans = _segment_time_spans(rulebook)
+    # 每个时段附上由 point_map 推导的时间范围（新 dict，不改 strategy 的产物）
+    segments = [
+        {**seg, "time_spans": [list(pair) for pair in spans.get(seg["segment"], [])]}
+        for seg in out["segments"]
+    ]
+    totals = out["daily"]
+
+    def segment_label(seg) -> str:
+        ranges = seg.get("time_spans") or []
+        if not ranges:
+            return seg["segment_name"]
+        return seg["segment_name"] + " " + "、".join(f"{start}–{end}" for start, end in ranges)
 
     def show(value) -> str:
         """判据值可能是数值、字符串或 null；统一成确定、可读的文本。"""
@@ -268,6 +324,12 @@ def _day_ahead_trading_brief(
         if isinstance(value, (int, float)):
             return _g(value)
         return str(value)
+
+    def exposure_cell(data) -> str:
+        """敞口估算三档并列：顺序固定 p10 → p50 → p90，沿用 _g 数字口径。"""
+        return " / ".join(
+            _g(data[f"{name}_exposure_estimate_yuan"]) for name in ("p10", "p50", "p90")
+        )
 
     lines: list[str] = []
     lines.append(f"# {location} 日前交易盘前简报")
@@ -281,15 +343,15 @@ def _day_ahead_trading_brief(
         f" ｜ 申报分位 {declared_quantile}"
     )
     lines.append("")
-    lines.append("| 时段 | 风电 MWh | 光伏 MWh | P10 MWh | P50 MWh | P90 MWh | 申报 MWh | 免考核带 MWh | 敞口估算 元 |")
+    lines.append("| 时段(时间) | 风电 MWh | 光伏 MWh | P10 MWh | P50 MWh | P90 MWh | 申报 MWh | 免考核带 MWh | 敞口估算 元 (p10/p50/p90) |")
     lines.append("|---|---|---|---|---|---|---|---|---|")
     for seg in segments:
         lines.append(
-            f"| {seg['segment_name']} | {_g(seg['wind_energy_mwh'])} | {_g(seg['pv_energy_mwh'])} "
+            f"| {segment_label(seg)} | {_g(seg['wind_energy_mwh'])} | {_g(seg['pv_energy_mwh'])} "
             f"| {_g(seg['p10_energy_mwh'])} | {_g(seg['p50_energy_mwh'])} | {_g(seg['p90_energy_mwh'])} "
             f"| {_g(seg['declared_energy_mwh'])} "
             f"| {_g(seg['band_lower_mwh'])}~{_g(seg['band_upper_mwh'])} "
-            f"| {_g(seg[f'{declared_quantile}_exposure_estimate_yuan'])} |"
+            f"| {exposure_cell(seg)} |"
         )
     declared_sum = sum(seg["declared_energy_mwh"] for seg in segments)
     lower_sum = sum(seg["band_lower_mwh"] for seg in segments)
@@ -298,7 +360,7 @@ def _day_ahead_trading_brief(
         f"| 合计 | {_g(totals['wind_energy_mwh'])} | {_g(totals['pv_energy_mwh'])} "
         f"| {_g(totals['p10_energy_mwh'])} | {_g(totals['p50_energy_mwh'])} | {_g(totals['p90_energy_mwh'])} "
         f"| {_g(declared_sum)} | {_g(lower_sum)}~{_g(upper_sum)} "
-        f"| {_g(totals['total_exposure_estimate_yuan'])} |"
+        f"| {exposure_cell(totals)} |"
     )
 
     lines.append("")
@@ -366,9 +428,11 @@ def _day_ahead_trading_brief(
 
     return {
         "profile": "day_ahead_trading_brief",
-        "format_version": 1,
+        "format_version": 2,
         "markdown": "\n".join(lines) + "\n",
         "payload": {
+            "time_spans_note": "时段范围由 rulebook point_map 推导，半开区间",
+            "exposure_note": "敞口=越带电量×占位系数×参考价，三档并列 p10/p50/p90，估算非结算值",
             "segments": segments,
             "daily": totals,
             "judgements": out["judgements"],
@@ -392,10 +456,12 @@ PROFILES: dict[str, dict] = {
         "render": _three_day_outlook,
     },
     "day_ahead_trading_brief": {
-        "version": 1,
+        "version": 2,
         "title": "日前交易盘前简报",
         "description": (
             "按山西时段表给出申报参考、P10/P50/P90、敞口估算与规则依据；"
+            "时段列由 rulebook point_map 推导标注时间范围（半开区间）；"
+            "敞口估算为三档并列（p10/p50/p90），估算非结算值；"
             "占位规则，不可用于正式申报。成稿请原样转述给用户，数字与警示不得改写删减；"
             "如需补充解读，请在成稿之外另起说明"
         ),

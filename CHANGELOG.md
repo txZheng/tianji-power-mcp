@@ -6,6 +6,18 @@
 
 ## [未发布]
 
+## [0.7.1] - 2026-12-04
+
+### 变更（成稿格式，day_ahead_trading_brief format_version 1→2）
+
+- 时段表标注各档时间范围：由 rulebook `point_map` 程序推导（半开区间，末段到 24:00，多段「、」连接），首列如「深谷 00:00–06:00」「低谷 06:00–08:00、12:00–14:00」；payload 每段新增 `time_spans` 与口径注记
+- 敞口估算列从申报档单值（构造性恒 0）改为三档并列 `p10 / p50 / p90`（合计行同步三档），payload 新增 `exposure_note`；敞口口径不变（越带电量×占位系数×参考价，估算非结算值）
+- 金样本 `render_day_ahead_trading_brief.golden.md` 重生成；`three_day_outlook` 与既有工具、strategy/rulebook/derive 一字未动
+
+### 测试
+
+- 离线测试 216 → 222 项（+6），unittest 全绿，零网络零额度
+
 ## [0.7.0] - 2026-12-04
 
 ### 新增
