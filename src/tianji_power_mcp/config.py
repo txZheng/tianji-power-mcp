@@ -36,6 +36,10 @@ WALK_UP_MAX_LEVELS = 8
 
 _KEY_NAMES = ("TJW_API_KEY", "TIANJI_API_KEY")
 _SUB_NAMES = ("TJW_SUBSCRIPTION_ID", "real_sub_id", "TIANJI_SUBSCRIPTION_ID")
+# 历史全要素订阅标识（设计 3.5/9.5）：仍走 _load_dotenv 的同一套凭据发现，
+# 这里只登记候选键名；值不落日志、不进 masked()。9 要素订阅沿用凭据文件里的
+# hist_sub_id 键，由 history 层按同名环境变量读取。
+_HIST_SUB2_NAMES = ("TJW_HIST_SUB_ID2", "hist_sub_id2", "HIST_SUB_ID2")
 
 # 进程级调用上限：额度有限，默认 20 次/进程，超了直接抛错而不是静默烧额度。
 DEFAULT_MAX_CALLS = int(os.environ.get("TJW_MAX_CALLS", "20"))
@@ -151,6 +155,8 @@ class Settings:
     pad_hours: int = DEFAULT_PAD_HOURS
     max_fetch_days: int = DEFAULT_MAX_FETCH_DAYS
     disk_cache: bool = DEFAULT_DISK_CACHE
+    # 历史全要素订阅标识；空串表示未配置（history 层 fail-fast，不猜测、不回显）。
+    hist_sub_id2: str = ""
 
     def masked(self) -> dict[str, str]:
         return {
@@ -176,4 +182,5 @@ def load_settings() -> Settings:
         pad_hours=int(os.environ.get("TJW_PAD_HOURS", str(DEFAULT_PAD_HOURS))),
         max_fetch_days=int(os.environ.get("TJW_MAX_FETCH_DAYS", str(DEFAULT_MAX_FETCH_DAYS))),
         disk_cache=os.environ.get("TJW_DISK_CACHE", "1") != "0",
+        hist_sub_id2=_first(_HIST_SUB2_NAMES) or "",
     )

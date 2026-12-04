@@ -7,13 +7,24 @@
 
 from __future__ import annotations
 
+import copy
 import json
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import __version__, daily, derive, elements, hints, power, pv, render, rulebook
-from .client import TianjiClient, TianjiError
+from . import __version__, daily, derive, elements, hints, history, power, pv, render, revision, rulebook, trading
+from .client import (
+    ResolutionDenied,
+    TianjiClient,
+    TianjiError,
+    _parse_run_init,
+    _snapshot_group,
+    normalize_t_res,
+    parse_location,
+)
 from .config import load_settings
 from .window import Window, parse_period, rolling_window
 
@@ -24,6 +35,7 @@ DISCLAIMER = "参考提示，非正式气象预报；不构成生产指令"
 RULEBOOK_PATH: str | None = None
 RULEBOOK_TODAY: str | None = None
 ZERO_QUOTA_API = {"calls_used": 0, "calls_total": 0, "cache_hit": False, "mode": "local_rulebook"}
+SNAPSHOT_API = {"calls_used": 0, "calls_total": 0, "cache_hit": True, "mode": "local_snapshot"}
 _PLACEHOLDER_GAP = "规则为占位，待核对"
 _PLACEHOLDER_DISCLAIMER = (
     "占位规则，不可用于正式申报；理论出力为演示模型，非功率预测，不声称预测精度"
@@ -117,6 +129,152 @@ def _error(exc: Exception) -> dict:
         "source": SOURCE,
         "hint": "额度有限，确认坐标与时段后重试；要素未授权请先调用 get_capability 查看可用清单。",
     }
+
+
+# ---------- 15min 工具层回退（HANDOFF §21 决议） ----------
+
+
+def _known_t_res_allowed(client: Any) -> list[str] | None:
+    """读本地能力申报（零请求）；无 capability 接口或字段时返回 None 表示未知。"""
+    probe = getattr(client, "capability", None)
+    if not callable(probe):
+        return None
+    try:
+        body = probe()
+    except Exception:  # 能力探测失败按未知处理，仍走 20010 运行时回退
+        return None
+    if not isinstance(body, dict):
+        return None
+    limits = body.get("limits")
+    if not isinstance(limits, dict):
+        return None
+    allowed = limits.get("t_res_allowed")
+    if not isinstance(allowed, (list, tuple)):
+        return None
+    return [str(item) for item in allowed]
+
+
+def _resample_series(series: Any, *, reason: str):
+    """1h → 15min 阶跃保持；返回替换 rows 的副本与显性标注。"""
+    rows = derive.resample_1h_to_15min(series.rows, method=derive.RESAMPLE_METHOD)
+    resampled = copy.copy(series)
+    resampled.rows = rows
+    note = {
+        "source": derive.RESAMPLE_SOURCE,
+        "interpolation": derive.RESAMPLE_METHOD,
+        "method": derive.RESAMPLE_METHOD,
+        "from_t_res": "1h",
+        "to_t_res": "15min",
+        "reason": reason,
+        "data_gap": derive.RESAMPLE_DATA_GAP,
+    }
+    return resampled, note
+
+
+def _series_for_resolution(client: Any, location: str, window: Window, t_res: str):
+    """按 t_res 取数；15min 未授权时本地 fail-fast 回退到 1h 重采样。
+
+    返回 ``(series, note)``：note=None 表示原生分辨率；非 None 时携带 source /
+    interpolation / data_gap 标注。下游必须把 series.rows（已重采样）与
+    t_res='15min' 一起传入，否则按 0.25h 累计会把 1h 行少算 4 倍电量。
+    """
+    want = str(t_res or "1h").strip().lower()
+    if want not in ("1h", "15min"):
+        raise TianjiError(f"t_res 只能是 1h 或 15min，收到 {t_res!r}")
+    allowed = _known_t_res_allowed(client)
+    if want == "1h" or (allowed is not None and "15min" in allowed):
+        return client.series_for_window(location, window, want), None
+    if allowed is not None:
+        # 已知未授权：不发注定被 20010 拒绝的请求
+        series = client.series_for_window(location, window, "1h")
+        return _resample_series(
+            series,
+            reason="能力申报 t_res_allowed 不含 15min，已本地阶跃保持重采样（未发 15min 请求）",
+        )
+    # 能力未知：尝试 15min，遇 20010 再回退
+    try:
+        return client.series_for_window(location, window, want), None
+    except (ResolutionDenied,) as exc:
+        series = client.series_for_window(location, window, "1h")
+        return _resample_series(series, reason=f"15min 请求被拒（{exc}），已本地阶跃保持重采样")
+    except TianjiError as exc:
+        if "20010" not in str(exc):
+            raise
+        series = client.series_for_window(location, window, "1h")
+        return _resample_series(series, reason=f"15min 请求被拒（{exc}），已本地阶跃保持重采样")
+
+
+def _resample_gaps(note: dict | None, result: dict) -> dict | None:
+    """回退标注写进 payload：source/interpolation 同级 + RESAMPLE_DATA_GAP 进 data_gaps。"""
+    if note is None:
+        return None
+    payload = dict(note)
+    gaps = list(result.get("data_gaps") or [])
+    if derive.RESAMPLE_DATA_GAP not in gaps:
+        gaps.append(derive.RESAMPLE_DATA_GAP)
+    result["data_gaps"] = gaps
+    result["resample"] = payload
+    return payload
+
+
+# ---------- forecast_revision 的本地快照发现（零额度，只读） ----------
+
+
+def _snapshot_pair(client: Any, location: str, t_res: str, hours: int):
+    """从快照目录推断最近两期；返回 (latest, previous, gaps)。不联网、不改文件。"""
+    lon, lat = parse_location(location)
+    group = _snapshot_group((f"{lon:.4f},{lat:.4f}", t_res))
+    directory = Path(client.snapshot_dir) / group
+    candidates: list[tuple[float, str]] = []
+    if directory.is_dir():
+        for path in directory.glob("*.json"):
+            moment = _parse_run_init(path.stem)
+            rank = moment.timestamp() if moment is not None else float("-inf")
+            candidates.append((rank, path.stem))
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+    payloads: list[dict] = []
+    for _, run_init in candidates:
+        payload = client.load_snapshot(location, t_res, run_init)
+        if isinstance(payload, dict) and isinstance(payload.get("rows"), list) and payload["rows"]:
+            payloads.append(payload)
+            if len(payloads) >= 2:
+                break
+    gaps: list[str] = []
+    if not payloads:
+        gaps.append("本地快照目录无可用快照（零额度，不回源取数）")
+    elif len(payloads) == 1:
+        gaps.append("只有一期本地快照，缺上一期（首次运行必然缺上一期；零额度，不回源取数）")
+
+    limit = max(1, int(hours)) * (4 if t_res == "15min" else 1)
+    cropped: list[dict] = []
+    for payload in payloads:
+        rows = payload["rows"]
+        if len(rows) > limit:
+            payload = dict(payload)
+            payload["rows"] = rows[:limit]
+        cropped.append(payload)
+    latest = cropped[0] if cropped else None
+    previous = cropped[1] if len(cropped) >= 2 else None
+    return latest, previous, gaps
+
+
+def _history_grid(start_date: str, end_date: str, init_hours: list[int]):
+    """日期区间 → history 层的 baseTime 锚点 + 自然日跨度（含首尾）。"""
+    def parse(value: str):
+        text = str(value or "").strip()
+        for pattern in ("%Y-%m-%d", "%Y%m%d"):
+            try:
+                return datetime.strptime(text, pattern).date()
+            except ValueError:
+                continue
+        raise TianjiError(f"日期须为 YYYY-MM-DD 或 YYYYMMDD，收到 {value!r}")
+
+    start, end = parse(start_date), parse(end_date)
+    if end < start:
+        raise TianjiError(f"end_date 不得早于 start_date：{start_date!r} > {end_date!r}")
+    base_time = f"{start.strftime('%Y%m%d')}{int(init_hours[0]):02d}"
+    return base_time, (end - start).days + 1
 
 
 @server.tool(description="查看已授权要素、已知不可用要素、调用预算与端点。开工前先调用它，避免浪费额度。")
@@ -445,7 +603,9 @@ def render_report(
         power.check_params(cut_in, rated, cut_out, hub_height, capacity_mw)
         pv.check_params(capacity_mw, pr, -0.004, tilt_gain)
         window = _window_for(period, 72)
-        series = _client().series_for_window(location, window, t_res=t_res)
+        # 15min 未授权时取 1h 本地重采样；series.rows 已是 15min，下面仍传 t_res='15min'，
+        # 否则 profile 按 0.25h 累计原始 1h 行会少算 4 倍电量（0.8.0 交接）。
+        series, resample_note = _series_for_resolution(_client(), location, window, t_res)
     except (ValueError, TianjiError) as exc:
         return _error(exc)
     empty = _require_rows(series, window)
@@ -460,6 +620,7 @@ def render_report(
         "curve": curve,
         "pr": pr,
         "tilt_gain": tilt_gain,
+        "t_res": t_res,
     }
     if rb is not None:
         params["rulebook"] = rb
@@ -473,7 +634,12 @@ def render_report(
         "first": series.rows[0]["time"] if series.rows else None,
         "last": series.rows[-1]["time"] if series.rows else None,
     }
-    return _envelope(result, series)
+    extras: dict[str, Any] = {}
+    payload = _resample_gaps(resample_note, result.setdefault("payload", {})) if resample_note else None
+    if payload:
+        extras["resample"] = payload
+        extras["data_gaps"] = [derive.RESAMPLE_DATA_GAP]
+    return _envelope(result, series, extra=extras)
 
 
 @server.tool(
@@ -543,6 +709,176 @@ def get_dataset(
             "denied_fields": {code: elements.DENIED.get(code, "未授权") for code in denied},
         },
         series,
+    )
+
+
+@server.tool(
+    description=(
+        "零额度：本地对比最新起报与上一期起报快照，输出风速/辐照/理论电量 ΔMWh 与爬坡时刻漂移，"
+        "包装为日内预期差信号。仅读本地快照目录，不发真实请求；无上一期快照时只报告缺口。"
+    )
+)
+def forecast_revision(
+    location: str,
+    hours: int = 24,
+    t_res: str = "1h",
+    capacity_mw: float = 5.0,
+) -> dict:
+    try:
+        want = normalize_t_res(t_res)
+        client = _client()
+        latest, previous, discovery_gaps = _snapshot_pair(client, location, want, hours)
+        result = revision.compute_revision(latest or {}, previous or {}, capacity_mw=capacity_mw)
+    except (TianjiError, ValueError, OSError) as exc:
+        return _error(exc)
+    result["data_gaps"] = discovery_gaps + result["data_gaps"]
+    return _envelope(
+        result,
+        None,
+        api=dict(SNAPSHOT_API),
+        extra={
+            "source": "本地起报快照（零额度，仅本地，不发真实请求）",
+            "snapshot_source": "local_snapshot",
+            "disclaimer": revision.DISCLAIMER,
+            "data_gaps": result["data_gaps"],
+            "rulebook_gaps": [],
+            "location": location,
+            "hours": hours,
+            "t_res": want,
+        },
+    )
+
+
+@server.tool(
+    description=(
+        "按山西 96 点时段表聚合风光理论出力与电量，标注负电价/深谷高危窗口与晚高峰净负荷爬坡；"
+        "规则为占位待核对，不可用于正式申报。独立新工具，零额外额度（复用缓存）。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
+    )
+)
+def trading_snapshot(
+    location: str,
+    period: str = "明天",
+    t_res: str = "1h",
+    capacity_mw: float = 5.0,
+    pr: float = 0.82,
+    tilt_gain: float = 1.0,
+    hub_height: float = 100.0,
+    curve: list[list[float]] | None = None,
+    rulebook_version: str = "",
+) -> dict:
+    try:
+        rb = rulebook.load("shanxi", path=RULEBOOK_PATH, today=RULEBOOK_TODAY)
+    except (rulebook.RulebookError, OSError, TypeError, ValueError) as exc:
+        return _error(exc)
+    wanted = (rulebook_version or "").strip()
+    if wanted and wanted != rb.rulebook_version:
+        return _error(
+            TianjiError(
+                f"当前无历史版本快照：请求的 rulebook_version={wanted!r}，"
+                f"当前生效版本为 {rb.rulebook_version!r}（content_hash={rb.content_hash}）；"
+                "历史版本快照能力排期 0.8.0，移除 rulebook_version 即可按当前生效版本出稿"
+            )
+        )
+    try:
+        window = _window_for(period, 24)
+        series, note = _series_for_resolution(_client(), location, window, t_res)
+        empty = _require_rows(series, window)
+        if empty:
+            return empty
+        # note 非空说明 rows 已重采样为 15min；否则 15min 原生或 1h 原路。
+        effective = "15min" if note else str(t_res or "1h").strip().lower()
+        result = trading.build_trading_snapshot(
+            series.rows,
+            rb,
+            capacity_mw=capacity_mw,
+            pr=pr,
+            tilt_gain=tilt_gain,
+            hub_height=hub_height,
+            curve=curve,
+            t_res=effective,
+        )
+    except (ValueError, TianjiError) as exc:
+        return _error(exc)
+
+    resample = _resample_gaps(note, result)
+    if resample is None and result.get("resample"):
+        # 1h 原生路径：build_trading_snapshot 内部已 step_hold 重采样，补齐 interpolation 标注
+        native = dict(result["resample"])
+        native.setdefault("interpolation", derive.RESAMPLE_METHOD)
+        result["resample"] = native
+        resample = native
+        if derive.RESAMPLE_DATA_GAP not in result["data_gaps"]:
+            result["data_gaps"].append(derive.RESAMPLE_DATA_GAP)
+    extra: dict[str, Any] = {
+        "disclaimer": trading.DISCLAIMER,
+        "data_gaps": result["data_gaps"],
+        "rulebook_gaps": result["rulebook_gaps"],
+        "rulebook_version": result["rulebook_version"],
+        "content_hash": result["content_hash"],
+        "window": result["window"],
+    }
+    if resample:
+        extra["resample"] = resample
+    return _envelope(result, series, extra=extra)
+
+
+@server.tool(
+    description=(
+        "历史气象数据取数：按日期区间与起报时次返回逐时行与覆盖情况，供回测与误差统计复用；"
+        "两订阅自动路由，仅 t_res=1h；按链接调用次数计费（N 天 × M 时次），真实调用需按次授权。"
+    )
+)
+def get_history(
+    location: str,
+    start_date: str,
+    end_date: str,
+    init_hours: list[int] | None = None,
+    t_res: str = "1h",
+    fields: list[str] | None = None,
+    limit: int = 0,
+    subscription: str = "auto",
+) -> dict:
+    try:
+        hours = history.normalize_init_hours(init_hours)
+        base_time, span = _history_grid(start_date, end_date, hours)
+        client = _client()
+        series = client.series_for_history(
+            location,
+            base_time,
+            fields,
+            span,
+            t_res=t_res,
+            init_hours=hours,
+            subscription=subscription,
+            limit=limit,
+        )
+    except (TianjiError, ValueError, TypeError) as exc:
+        return _error(exc)
+    quota = series.quota_usage or {}
+    api = {
+        "calls_used": series.calls,
+        "calls_total": quota.get("max_calls_per_process") or 0,
+        "cache_hit": bool(series.cached),
+        "mode": "history_by_link",
+        "links": quota.get("links", 0),
+        "actual_calls": quota.get("actual_calls", 0),
+    }
+    return _envelope(
+        series.as_dict(),
+        None,
+        api=api,
+        extra={
+            "source": "中科天机历史气象 API（按链接调用次数计费）",
+            "disclaimer": DISCLAIMER + "；历史真实调用需按次授权，不用于正式申报",
+            "quota_note": (
+                "按链接计费：N 天 × M 起报时次 = N×M 次调用；缓存命中 0 次；真实调用需按次授权"
+            ),
+            "base_time": base_time,
+            "requested_days": span,
+            "subscription": series.subscription,
+            "data_gaps": [],
+        },
     )
 
 

@@ -1,0 +1,413 @@
+{
+  "window": {
+    "from": "2026-12-01T00:00+08:00",
+    "to": "2026-12-01T23:45+08:00",
+    "points": 96,
+    "first_moment": "2026-12-01T00:00:00+08:00",
+    "last_moment": "2026-12-01T23:45:00+08:00"
+  },
+  "segments": [
+    {
+      "segment": "deep_valley",
+      "segment_name": "深谷",
+      "rows": 24,
+      "wind_energy_mwh": 0.0,
+      "pv_energy_mwh": 0.0,
+      "k_mean": 0.06,
+      "k_max": 0.06,
+      "declared_energy_mwh": 0.0,
+      "band_lower_mwh": 0.0,
+      "band_upper_mwh": 0.0,
+      "estimate_note": "估算非结算值；占位系数，不可用于正式申报",
+      "p10_energy_mwh": 0.0,
+      "p10_excess_estimate_mwh": 0.0,
+      "p10_exposure_estimate_yuan": 0.0,
+      "p50_energy_mwh": 0.0,
+      "p50_excess_estimate_mwh": 0.0,
+      "p50_exposure_estimate_yuan": 0.0,
+      "p90_energy_mwh": 0.0,
+      "p90_excess_estimate_mwh": 0.0,
+      "p90_exposure_estimate_yuan": 0.0,
+      "energy_mwh": 0.0,
+      "mean_mw": 0.0,
+      "peak_mw": 0.0,
+      "points": 24,
+      "time_spans": [
+        [
+          "00:00",
+          "06:00"
+        ]
+      ]
+    },
+    {
+      "segment": "valley",
+      "segment_name": "低谷",
+      "rows": 16,
+      "wind_energy_mwh": 10.0,
+      "pv_energy_mwh": 0.0,
+      "k_mean": 0.06,
+      "k_max": 0.06,
+      "declared_energy_mwh": 10.0,
+      "band_lower_mwh": 9.5,
+      "band_upper_mwh": 10.5,
+      "estimate_note": "估算非结算值；占位系数，不可用于正式申报",
+      "p10_energy_mwh": 9.4,
+      "p10_excess_estimate_mwh": 0.1,
+      "p10_exposure_estimate_yuan": 35.0,
+      "p50_energy_mwh": 10.0,
+      "p50_excess_estimate_mwh": 0.0,
+      "p50_exposure_estimate_yuan": 0.0,
+      "p90_energy_mwh": 10.6,
+      "p90_excess_estimate_mwh": 0.1,
+      "p90_exposure_estimate_yuan": 35.0,
+      "energy_mwh": 10.0,
+      "mean_mw": 2.5,
+      "peak_mw": 5.0,
+      "points": 16,
+      "time_spans": [
+        [
+          "06:00",
+          "08:00"
+        ],
+        [
+          "12:00",
+          "14:00"
+        ]
+      ]
+    },
+    {
+      "segment": "flat",
+      "segment_name": "平段",
+      "rows": 32,
+      "wind_energy_mwh": 15.0,
+      "pv_energy_mwh": 7.175,
+      "k_mean": 0.06,
+      "k_max": 0.06,
+      "declared_energy_mwh": 22.175,
+      "band_lower_mwh": 21.06625,
+      "band_upper_mwh": 23.28375,
+      "estimate_note": "估算非结算值；占位系数，不可用于正式申报",
+      "p10_energy_mwh": 20.8445,
+      "p10_excess_estimate_mwh": 0.22175,
+      "p10_exposure_estimate_yuan": 77.61,
+      "p50_energy_mwh": 22.175,
+      "p50_excess_estimate_mwh": 0.0,
+      "p50_exposure_estimate_yuan": 0.0,
+      "p90_energy_mwh": 23.5055,
+      "p90_excess_estimate_mwh": 0.22175,
+      "p90_exposure_estimate_yuan": 77.61,
+      "energy_mwh": 22.174999999999997,
+      "mean_mw": 2.771875,
+      "peak_mw": 5.0,
+      "points": 32,
+      "time_spans": [
+        [
+          "08:00",
+          "10:00"
+        ],
+        [
+          "14:00",
+          "17:00"
+        ],
+        [
+          "21:00",
+          "24:00"
+        ]
+      ]
+    },
+    {
+      "segment": "peak",
+      "segment_name": "高峰",
+      "rows": 16,
+      "wind_energy_mwh": 20.0,
+      "pv_energy_mwh": 0.0,
+      "k_mean": 0.06,
+      "k_max": 0.06,
+      "declared_energy_mwh": 20.0,
+      "band_lower_mwh": 19.0,
+      "band_upper_mwh": 21.0,
+      "estimate_note": "估算非结算值；占位系数，不可用于正式申报",
+      "p10_energy_mwh": 18.8,
+      "p10_excess_estimate_mwh": 0.2,
+      "p10_exposure_estimate_yuan": 70.0,
+      "p50_energy_mwh": 20.0,
+      "p50_excess_estimate_mwh": 0.0,
+      "p50_exposure_estimate_yuan": 0.0,
+      "p90_energy_mwh": 21.2,
+      "p90_excess_estimate_mwh": 0.2,
+      "p90_exposure_estimate_yuan": 70.0,
+      "energy_mwh": 20.0,
+      "mean_mw": 5.0,
+      "peak_mw": 5.0,
+      "points": 16,
+      "time_spans": [
+        [
+          "10:00",
+          "12:00"
+        ],
+        [
+          "17:00",
+          "19:00"
+        ]
+      ]
+    },
+    {
+      "segment": "sharp_peak",
+      "segment_name": "尖峰",
+      "rows": 8,
+      "wind_energy_mwh": 0.0,
+      "pv_energy_mwh": 0.0,
+      "k_mean": 0.06,
+      "k_max": 0.06,
+      "declared_energy_mwh": 0.0,
+      "band_lower_mwh": 0.0,
+      "band_upper_mwh": 0.0,
+      "estimate_note": "估算非结算值；占位系数，不可用于正式申报",
+      "p10_energy_mwh": 0.0,
+      "p10_excess_estimate_mwh": 0.0,
+      "p10_exposure_estimate_yuan": 0.0,
+      "p50_energy_mwh": 0.0,
+      "p50_excess_estimate_mwh": 0.0,
+      "p50_exposure_estimate_yuan": 0.0,
+      "p90_energy_mwh": 0.0,
+      "p90_excess_estimate_mwh": 0.0,
+      "p90_exposure_estimate_yuan": 0.0,
+      "energy_mwh": 0.0,
+      "mean_mw": 0.0,
+      "peak_mw": 0.0,
+      "points": 8,
+      "time_spans": [
+        [
+          "19:00",
+          "21:00"
+        ]
+      ]
+    }
+  ],
+  "total": {
+    "energy_mwh": 52.175,
+    "points": 96,
+    "p10_energy_mwh": 49.0445,
+    "p50_energy_mwh": 52.175,
+    "p90_energy_mwh": 55.3055
+  },
+  "flags": {
+    "negative_price_windows": [
+      {
+        "segment": "deep_valley",
+        "segment_name": "深谷",
+        "time_spans": [
+          [
+            "00:00",
+            "06:00"
+          ]
+        ],
+        "price_yuan_per_mwh": -50.0,
+        "threshold_yuan_per_mwh": 0.0,
+        "rule": "risk_flags.negative_price_window",
+        "proxy": "占位规则：分时价 < 阈值 且时段属于 require_segment（价格 < 0 且深谷）",
+        "placeholder": true,
+        "source": "占位规则，待核对"
+      }
+    ],
+    "deep_valley_windows": [
+      {
+        "segment": "deep_valley",
+        "segment_name": "深谷",
+        "time_spans": [
+          [
+            "00:00",
+            "06:00"
+          ]
+        ],
+        "rule": "risk_flags.deep_valley_high_risk",
+        "proxy": "占位规则：深谷时段按 rulebook 开关标注高危",
+        "placeholder": true,
+        "source": "占位规则，待核对"
+      }
+    ],
+    "evening_peak_ramp": {
+      "time": "2026-12-01T19:00+08:00",
+      "from_time": "2026-12-01T18:45+08:00",
+      "ramp_mw": 5.0,
+      "delta_mw": -5.0,
+      "window": "17:00-21:00",
+      "shift_alert_minutes": 30.0,
+      "rule": "risk_flags.evening_ramp_window",
+      "proxy": "负荷侧指数未实现（0.9.0），以风光理论出力最陡下降替代净负荷爬坡；占位规则",
+      "placeholder": true,
+      "source": "占位规则，待核对"
+    }
+  },
+  "judgements": [
+    {
+      "rule": "uncertainty.steep_segment_factor",
+      "field_path": "uncertainty.steep_segment_factor",
+      "value": 0.12,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 0,
+      "trigger": "cut_in < hub_ws < rated 的逐行触发次数"
+    },
+    {
+      "rule": "uncertainty.near_cutout_factor",
+      "field_path": "uncertainty.near_cutout_factor",
+      "value": 0.25,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 0,
+      "trigger": "hub_ws ≥ 0.8×cut_out 且未切出的逐行触发次数"
+    },
+    {
+      "rule": "uncertainty.broken_cloud_factor",
+      "field_path": "uncertainty.broken_cloud_factor",
+      "value": 0.18,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 0,
+      "trigger": "0.3 < cldt < 0.8 且有日照的逐行触发次数"
+    },
+    {
+      "rule": "uncertainty.lead_time_growth_per_day",
+      "field_path": "uncertainty.lead_time_growth_per_day",
+      "value": 0.06,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 96,
+      "trigger": "距起报天数 D ≥ 1 的逐行触发次数；D 来自行内时间与 time_init"
+    },
+    {
+      "rule": "uncertainty.k_cap",
+      "field_path": "uncertainty.k_cap",
+      "value": 0.45,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 0,
+      "trigger": "k 达到上限的行数"
+    },
+    {
+      "rule": "deviation.tolerance_band_pct",
+      "field_path": "deviation.tolerance_band_pct",
+      "value": 5.0,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 5,
+      "trigger": "免考核带应用段数（每段一次）"
+    },
+    {
+      "rule": "deviation.band_basis",
+      "field_path": "deviation.band_basis",
+      "value": "declared_energy",
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 5,
+      "trigger": "免考核带的基准口径（占位待核对）"
+    },
+    {
+      "rule": "deviation.excess_charge.formula",
+      "field_path": "deviation.excess_charge.formula",
+      "value": "linear",
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 5,
+      "trigger": "超带公式应用段数"
+    },
+    {
+      "rule": "deviation.excess_charge.coefficient",
+      "field_path": "deviation.excess_charge.coefficient",
+      "value": 1.0,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 5,
+      "trigger": "超带系数应用段数"
+    },
+    {
+      "rule": "deviation.excess_charge.reference_price_value",
+      "field_path": "deviation.excess_charge.reference_price_value",
+      "value": 350.0,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 5,
+      "trigger": "参考价应用段数"
+    },
+    {
+      "rule": "deviation.excess_charge.cap_yuan",
+      "field_path": "deviation.excess_charge.cap_yuan",
+      "value": null,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 0,
+      "trigger": "超带上限（null 表示不设上限，待核对）"
+    },
+    {
+      "rule": "uncertainty.method_note",
+      "field_path": "uncertainty.method_note",
+      "value": "经验近似，非统计分位数；上游无集合预报（占位待核对）",
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 5,
+      "trigger": "经验近似口径，全量输出统一标注"
+    },
+    {
+      "rule": "risk_flags.negative_price_window.price_below_yuan_per_mwh",
+      "field_path": "risk_flags.negative_price_window.price_below_yuan_per_mwh",
+      "value": 0.0,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 1,
+      "trigger": "分时价 < 阈值 且时段属于 require_segment 的段数（占位规则）"
+    },
+    {
+      "rule": "risk_flags.deep_valley_high_risk",
+      "field_path": "risk_flags.deep_valley_high_risk",
+      "value": true,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 1,
+      "trigger": "深谷高危开关为 true 的段数（占位规则）"
+    },
+    {
+      "rule": "risk_flags.evening_ramp_window",
+      "field_path": "risk_flags.evening_ramp_window",
+      "value": "17:00-21:00",
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 1,
+      "trigger": "观察窗口内风光理论出力最陡下降时刻；无净负荷数据，占位替代"
+    },
+    {
+      "rule": "risk_flags.ramp_shift_alert_minutes",
+      "field_path": "risk_flags.ramp_shift_alert_minutes",
+      "value": 30,
+      "placeholder": true,
+      "source": "占位规则，待核对",
+      "triggered": 0,
+      "trigger": "无上一期起报快照，爬坡漂移告警未计算（占位规则）"
+    }
+  ],
+  "rulebook_version": "shanxi-placeholder-v1",
+  "content_hash": "78cdb7f8188b",
+  "content_hash_basis": "canonical_json",
+  "load_index": null,
+  "data_gaps": [],
+  "rulebook_gaps": [
+    "负荷侧指数未实现（排期 0.9.0）"
+  ],
+  "disclaimer": "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准（占位待核对）",
+  "quantile_caveat": "经验近似，非统计分位数；上游无集合预报",
+  "method_note": "经验近似，非统计分位数；上游无集合预报（占位待核对）",
+  "params": {
+    "capacity_mw": 5.0,
+    "pr": 0.82,
+    "tilt_gain": 1.0,
+    "hub_height": 100.0,
+    "curve_mode": "default_cubic",
+    "t_res_in": "15min",
+    "t_res_aggregated": "15min",
+    "step_hours": 0.25
+  },
+  "resample": null,
+  "rows_in": 96,
+  "points_aggregated": 96,
+  "points_in_map": 96
+}

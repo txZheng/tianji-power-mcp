@@ -1,0 +1,71 @@
+{
+  "rows": [
+    {
+      "time": "2026-12-01T09:00+08:00",
+      "t2m": 3.1,
+      "rh2m": 55.0,
+      "psz": 101325.0,
+      "tp": 0.0,
+      "ssrd": 120.5,
+      "ws10m": 2.2,
+      "ws100m": 4.4,
+      "wd100m": 180.0,
+      "wd10m": 165.0
+    },
+    {
+      "time": "2026-12-01T10:00+08:00",
+      "t2m": 3.6,
+      "rh2m": 52.0,
+      "psz": 101310.0,
+      "tp": 0.1,
+      "ssrd": 180.25,
+      "ws10m": 2.6,
+      "ws100m": 5.1,
+      "wd100m": 185.0,
+      "wd10m": 170.0
+    }
+  ],
+  "units": {
+    "t2m": "°C",
+    "rh2m": "%",
+    "psz": "Pa",
+    "tp": "mm/hr",
+    "ssrd": "W/㎡",
+    "ws10m": "m/s",
+    "ws100m": "m/s",
+    "wd100m": "°",
+    "wd10m": "°"
+  },
+  "fields": [
+    "t2m",
+    "rh2m",
+    "psz",
+    "tp",
+    "ssrd",
+    "ws10m",
+    "ws100m",
+    "wd100m",
+    "wd10m"
+  ],
+  "time_init": "2026-12-01T08:00+08:00",
+  "subscription": "hist_sub_id",
+  "links": 1,
+  "calls": 1,
+  "cached": false,
+  "dropped": [],
+  "coverage": {
+    "requested_from": "2026-12-01T09:00+08:00",
+    "requested_to": "2026-12-02T16:00+08:00",
+    "run_time_init": "2026-12-01T08:00+08:00",
+    "data_from": "2026-12-01T09:00+08:00",
+    "data_to": "2026-12-01T10:00+08:00",
+    "complete": false,
+    "missing_head_hours": 0,
+    "missing_tail_hours": 29,
+    "fcst_days": 1,
+    "retried": false,
+    "note": "窗口末尾 29 小时缺数据：超出可取的预报时长"
+  },
+  "time_start": "",
+  "time_end": ""
+}

@@ -87,6 +87,14 @@ class FetchLimitExceeded(TianjiError):
     """订阅限制（20009 / 10006）：请求的天数超过可查范围。"""
 
 
+class ResolutionDenied(TianjiError):
+    """时间分辨率未授权（20010，文档清单之外）：fail-fast，不重试。"""
+
+
+class ApiNotEnabled(TianjiError):
+    """API 未启用（20014）：订阅层面拒绝，fail-fast，不重试。"""
+
+
 @dataclass
 class Coverage:
     """这次取到的数据相对请求窗口的覆盖情况。"""
@@ -363,6 +371,9 @@ class TianjiClient:
         self.cache_dir = Path(cache_store) if cache_store else CACHE_DIR
         self.snapshot_dir = Path(snapshot_store) if snapshot_store else SNAPSHOT_DIR
         self.dynamic_denied: dict[str, str] = self._load_denied()
+        # 历史侧独立状态：缓存不随起报翻页失效、无 24h 上限；动态剔除也不污染预报黑名单。
+        self._history_cache: dict[tuple[str, ...], object] = {}
+        self._history_denied: dict[str, str] = {}
 
     # ---------- 额度与黑名单 ----------
 
@@ -429,6 +440,55 @@ class TianjiClient:
             "today_ok": today_ok,
             "note": "本地台账：统计真实发出的请求（含失败尝试），与 API 侧计费口径可能略有差异",
         }
+
+    def history_usage_summary(self) -> dict:
+        """历史侧独立台账（按订阅分账）：预报 usage_summary() 口径不受影响。"""
+        from . import history
+
+        return history.usage_summary(self)
+
+    # ---------- 历史取数（数据层地基；get_history 工具注册在后续工单） ----------
+
+    def series_for_history(
+        self,
+        location: str,
+        base_time: str,
+        fields: list[str] | None,
+        fcst_days: int,
+        fcst_hours: int = 0,
+        t_res: str = "1h",
+        time_start: str = "",
+        time_end: str = "",
+        *,
+        init_hours: list[int] | None = None,
+        subscription: str = "auto",
+        limit: int = 0,
+        credentials: dict[str, str] | None = None,
+        tz: int = 8,
+    ):
+        """历史逐时取数：路由 → 前置校验 → 拆链接 → 合并 → 覆盖 → 额度台账。
+
+        参数含义与「待联调确认」项见 ``history.series_for_history``。本方法只做薄转发，
+        白名单/路由/校验/缓存/台账全部落在 history.py，便于独立离线测试。
+        """
+        from . import history
+
+        return history.series_for_history(
+            self,
+            location,
+            base_time,
+            fields,
+            fcst_days,
+            fcst_hours,
+            t_res,
+            time_start,
+            time_end,
+            init_hours=init_hours,
+            subscription=subscription,
+            limit=limit,
+            credentials=credentials,
+            tz=tz,
+        )
 
     # ---------- 落盘缓存 ----------
 
@@ -526,9 +586,17 @@ class TianjiClient:
 
     # ---------- 单次请求 ----------
 
-    def _request(self, params: dict[str, object]) -> dict:
+    def _request(self, params: dict[str, object], path: str = "") -> dict:
+        """发一次 GET；`path` 为空时 URL 与历史行为逐字相同（预报端点兼容）。
+
+        历史端点传 ``path="/history/point"``，拼成 ``<base_url>/history/point?<query>``。
+        路径只接受以 ``/`` 开头的单次 path，不接受查询串/片段，避免参数被拼进 URL 之外。
+        """
+        if path and (not path.startswith("/") or "?" in path or "#" in path or "://" in path):
+            raise TianjiError(f"非法的 endpoint path：{path!r}")
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v != ""})
-        url = f"{self.settings.base_url}?{query}"
+        base = self.settings.base_url
+        url = f"{base}?{query}" if not path else f"{base.rstrip('/')}{path}?{query}"
         request = urllib.request.Request(url, headers={"Accept": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=self.settings.timeout) as response:
@@ -548,8 +616,14 @@ class TianjiClient:
             return payload
         if code == 20003:
             raise FieldDenied(_extract_field_names(message), message)
-        if code == 20017:
-            raise RegionDenied(f"区域未授权：{message}")
+        if code in (20007, 20008, 20017):
+            # 20007/20008 = 经纬度超范围（历史端点）；20017 = 区域未授权（预报端点）
+            raise RegionDenied(f"经纬度/区域不可用（{code}）：{message}")
+        if code == 20010:
+            # 时间分辨率未授权（历史实测 15min：HTTP 403 / code=20010）
+            raise ResolutionDenied(f"时间分辨率未授权（{code}）：{message}")
+        if code == 20014:
+            raise ApiNotEnabled(f"API 未启用（{code}）：{message}")
         if code == 10005:
             raise QuotaExhausted(f"订阅额度已用尽：{message}")
         if code in (10012, 10013):
@@ -557,7 +631,10 @@ class TianjiClient:
         if code == 20001:
             raise AuthError(f"订阅参数缺失（{code}）：{message}")
         if code in (20009, 10006):
+            # 10006 = 数据时效不可达；沿用 FetchLimitExceeded，供上层按可取范围处理
             raise FetchLimitExceeded(f"API 错误 code={code}：{message}")
+        if code in (500, 10001):
+            raise TianjiError(f"服务异常（{code}）：{message}")
         raise TianjiError(f"API 错误 code={code}：{message}")
 
     # ---------- 一次取齐（按天） ----------

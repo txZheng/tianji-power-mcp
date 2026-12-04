@@ -1,0 +1,195 @@
+{
+  "format_version": 1,
+  "profile": "backtest_offline_cases",
+  "as_of": "2026-12-05",
+  "note": "示例数据（离线构造，非真实观测/预报）；不含凭据；case 内实际电量字段由 fixture 自持，不依赖 rulebook 映射。",
+  "cases": [
+    {
+      "case_id": "wind_p10_declare",
+      "description": "风电场站：额定风速 12m/s 对应 5MWh/h；距起报 1 天 k=0.06；按 p10 申报，实况高于/低于申报各一例。",
+      "source": "fixture",
+      "declared_quantile": "p10",
+      "rulebook_files": {
+        "shanxi-placeholder-v1": "tests/fixtures/rulebook_shanxi_fixture.json"
+      },
+      "periods": [
+        {
+          "period_id": "A1_hourly_with_actual",
+          "run_init": "2026-11-20T08:00+08:00",
+          "rulebook_version": "shanxi-placeholder-v1",
+          "location": "112.55,37.87",
+          "t_res": "1h",
+          "actual_field": "actual_mwh",
+          "fields": [
+            "time",
+            "t2m",
+            "rh2m",
+            "ws10m",
+            "ws100m",
+            "wd100m",
+            "tp",
+            "pres",
+            "cldt",
+            "ssrd",
+            "actual_mwh"
+          ],
+          "units": {
+            "t2m": "degC",
+            "rh2m": "%",
+            "ws10m": "m/s",
+            "ws100m": "m/s",
+            "wd100m": "deg",
+            "tp": "mm",
+            "pres": "mm",
+            "cldt": "fraction",
+            "ssrd": "W/m2",
+            "actual_mwh": "MWh per row step"
+          },
+          "rows": [
+            {"time": "2026-11-21T00:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 5.0},
+            {"time": "2026-11-21T01:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 5.0},
+            {"time": "2026-11-21T02:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 5.0}
+          ],
+          "fetched_at": "2026-11-20T09:00:00+08:00",
+          "note": "示例数据（离线构造）：3 小时，每行实况 5.0MWh，申报 p10=4.7MWh。"
+        },
+        {
+          "period_id": "A2_15min_with_actual",
+          "run_init": "2026-11-20T08:00+08:00",
+          "rulebook_version": "shanxi-placeholder-v1",
+          "location": "112.55,37.87",
+          "t_res": "15min",
+          "actual_field": "actual_mwh",
+          "fields": [
+            "time",
+            "t2m",
+            "rh2m",
+            "ws10m",
+            "ws100m",
+            "wd100m",
+            "tp",
+            "pres",
+            "cldt",
+            "ssrd",
+            "actual_mwh"
+          ],
+          "units": {
+            "t2m": "degC",
+            "rh2m": "%",
+            "ws10m": "m/s",
+            "ws100m": "m/s",
+            "wd100m": "deg",
+            "tp": "mm",
+            "pres": "mm",
+            "cldt": "fraction",
+            "ssrd": "W/m2",
+            "actual_mwh": "MWh per 15min step"
+          },
+          "rows": [
+            {"time": "2026-11-21T00:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T00:15+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T00:30+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T00:45+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T01:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T01:15+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T01:30+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T01:45+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T02:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T02:15+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T02:30+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075},
+            {"time": "2026-11-21T02:45+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 1.075}
+          ],
+          "fetched_at": "2026-11-20T09:00:00+08:00",
+          "note": "示例数据（离线构造）：15min 实况每行 1.075MWh（0.25h 步长），4 行聚合为 1 小时 4.3MWh；亚小时形态不参与考核对账。"
+        }
+      ]
+    },
+    {
+      "case_id": "p50_no_actual_proxy",
+      "description": "按 p50（规则推荐的中性档）申报；一期缺实况（走 P50 代理），一期规则版本缺失（跳过）。",
+      "source": "fixture",
+      "declared_quantile": "p50",
+      "rulebook_files": {
+        "shanxi-placeholder-v1": "tests/fixtures/rulebook_shanxi_fixture.json"
+      },
+      "periods": [
+        {
+          "period_id": "B1_no_actual",
+          "run_init": "2026-11-20T08:00+08:00",
+          "rulebook_version": "shanxi-placeholder-v1",
+          "location": "112.55,37.87",
+          "t_res": "1h",
+          "actual_field": "actual_mwh",
+          "fields": [
+            "time",
+            "t2m",
+            "rh2m",
+            "ws10m",
+            "ws100m",
+            "wd100m",
+            "tp",
+            "pres",
+            "cldt",
+            "ssrd"
+          ],
+          "units": {
+            "t2m": "degC",
+            "rh2m": "%",
+            "ws10m": "m/s",
+            "ws100m": "m/s",
+            "wd100m": "deg",
+            "tp": "mm",
+            "pres": "mm",
+            "cldt": "fraction",
+            "ssrd": "W/m2"
+          },
+          "rows": [
+            {"time": "2026-11-21T00:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0},
+            {"time": "2026-11-21T01:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0}
+          ],
+          "fetched_at": "2026-11-20T09:00:00+08:00",
+          "note": "示例数据（离线构造）：整期缺实况电量，实况以 P50 作代理并标 actual_proxy: true。"
+        },
+        {
+          "period_id": "B2_rulebook_gap",
+          "run_init": "2026-11-20T08:00+08:00",
+          "rulebook_version": "shanxi-placeholder-v9-missing",
+          "location": "112.55,37.87",
+          "t_res": "1h",
+          "actual_field": "actual_mwh",
+          "fields": [
+            "time",
+            "t2m",
+            "rh2m",
+            "ws10m",
+            "ws100m",
+            "wd100m",
+            "tp",
+            "pres",
+            "cldt",
+            "ssrd",
+            "actual_mwh"
+          ],
+          "units": {
+            "t2m": "degC",
+            "rh2m": "%",
+            "ws10m": "m/s",
+            "ws100m": "m/s",
+            "wd100m": "deg",
+            "tp": "mm",
+            "pres": "mm",
+            "cldt": "fraction",
+            "ssrd": "W/m2",
+            "actual_mwh": "MWh per row step"
+          },
+          "rows": [
+            {"time": "2026-11-21T00:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 5.0},
+            {"time": "2026-11-21T01:00+08:00", "t2m": 5.0, "rh2m": 50.0, "ws10m": 12.0, "ws100m": 12.0, "wd100m": 180.0, "tp": 0.0, "pres": 0.0, "cldt": 0.0, "ssrd": 0.0, "actual_mwh": 5.0}
+          ],
+          "fetched_at": "2026-11-20T09:00:00+08:00",
+          "note": "示例数据（离线构造）：规则版本未在 case.rulebook_files 注册，整期跳过，不回填当前规则。"
+        }
+      ]
+    }
+  ]
+}

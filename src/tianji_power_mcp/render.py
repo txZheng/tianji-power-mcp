@@ -22,6 +22,21 @@ if TYPE_CHECKING:  # 仅类型标注：render 层不加载规则文件，Ruleboo
 # 风险行固定关心的灾种顺序（展示名取 hints 事件里的中文 name）
 RISK_HAZARDS = ("wind_strong", "wind_turbine", "icing", "heavy_rain", "cold", "heat")
 
+# t_res → 每行代表的小时数（0.7.0 已知事项：此前 profile 累计固定按 1h 步长）。
+# 未知分辨率一律 fail-fast，不静默回退到 1h。
+_T_RES_STEP_HOURS = {"1h": 1.0, "15min": 0.25}
+
+
+def _step_hours_for_t_res(t_res) -> tuple[str, float]:
+    """返回 (归一化 t_res, 每行小时数)；非 '1h'/'15min' 直接报错。"""
+    key = str(t_res).strip().lower()
+    if key not in _T_RES_STEP_HOURS:
+        raise ValueError(
+            f"t_res 只能是 '1h' 或 '15min'，收到 {t_res!r}；"
+            "无法推导 step_hours，不静默回退到 1h 步长"
+        )
+    return key, _T_RES_STEP_HOURS[key]
+
 
 def _parse(stamp):
     if not stamp:
@@ -81,11 +96,14 @@ def _three_day_outlook(
     curve=None,
     pr=pv.DEFAULT_PARAMS["pr"],
     tilt_gain=pv.DEFAULT_PARAMS["tilt_gain"],
+    t_res: str = "1h",
 ) -> dict:
+    t_res_key, step_hours = _step_hours_for_t_res(t_res)
     rows = series.rows
     result = daily.daily_summary(
         rows,
         kind="both",
+        step_hours=step_hours,
         hub_height=hub_height,
         cut_in=cut_in,
         rated=rated,
@@ -208,6 +226,8 @@ def _three_day_outlook(
         "format_version": 1,
         "markdown": "\n".join(lines) + "\n",
         "payload": {
+            "t_res": t_res_key,
+            "step_hours": step_hours,
             "daily": result,
             "events": detected["events"],
             "data_gaps": detected["data_gaps"],
@@ -274,6 +294,7 @@ def _day_ahead_trading_brief(
     tilt_gain=pv.DEFAULT_PARAMS["tilt_gain"],
     declared_quantile="p50",
     rulebook: Rulebook | None = None,
+    t_res: str = "1h",
 ) -> dict:
     """日前交易盘前简报：把 L3 策略结果固版成字节稳定的成稿。
 
@@ -286,6 +307,7 @@ def _day_ahead_trading_brief(
             "请由调用方加载 L2 规则后以 rulebook= 传入"
         )
 
+    t_res_key, step_hours = _step_hours_for_t_res(t_res)
     init = getattr(series, "time_init", None) or iso(window.start)
     out = strategy.build_strategy(
         series.rows,
@@ -298,6 +320,7 @@ def _day_ahead_trading_brief(
         curve=curve,
         pr=pr,
         tilt_gain=tilt_gain,
+        step_hours=step_hours,
         declared_quantile=declared_quantile,
         time_init=init,
     )
@@ -433,6 +456,8 @@ def _day_ahead_trading_brief(
         "payload": {
             "time_spans_note": "时段范围由 rulebook point_map 推导，半开区间",
             "exposure_note": "敞口=越带电量×占位系数×参考价，三档并列 p10/p50/p90，估算非结算值",
+            "t_res": t_res_key,
+            "step_hours": step_hours,
             "segments": segments,
             "daily": totals,
             "judgements": out["judgements"],

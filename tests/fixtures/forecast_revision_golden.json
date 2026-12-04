@@ -1,0 +1,20 @@
+{
+  "latest_run_init": "2026-11-17T20:00+08:00",
+  "previous_run_init": "2026-11-17T08:00+08:00",
+  "d_ws100m": {
+    "mean_delta": 0.5,
+    "peak_delta": 0.5
+  },
+  "d_ssrd": {
+    "mean_delta": 13.333333333333314,
+    "peak_delta": 20.0
+  },
+  "d_energy_mwh": {
+    "wind": 4.135802469135809,
+    "pv": 1.3363949999999996
+  },
+  "ramp_shift_minutes": -60.0,
+  "signal": "出力上修",
+  "data_gaps": [],
+  "disclaimer": "非预测更新，仅为本地两期起报对比"
+}

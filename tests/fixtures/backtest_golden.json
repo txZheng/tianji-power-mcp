@@ -1,0 +1,677 @@
+{
+  "as_of": "2026-12-05",
+  "case_file": "tests/fixtures/backtest_cases.json",
+  "cases": [
+    {
+      "case_id": "wind_p10_declare",
+      "declared_quantile": "p10",
+      "periods": [
+        {
+          "aggregation": {
+            "hourly_rows": 3,
+            "input_rows": 3,
+            "resolution": "1h"
+          },
+          "case_id": "wind_p10_declare",
+          "data_gaps": [],
+          "declared_quantile": "p10",
+          "hourly": [
+            {
+              "abs_deviation_mwh": 0.3,
+              "actual_mwh": 5.0,
+              "actual_proxy": false,
+              "band_lower_mwh": 4.465,
+              "band_upper_mwh": 4.935,
+              "baseline_charge_yuan": 0.0,
+              "charge_yuan": 22.75,
+              "declared_mwh": 4.7,
+              "deviation_mwh": 0.3,
+              "excess_mwh": 0.065,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 1,
+              "time": "2026-11-21T00:00+08:00"
+            },
+            {
+              "abs_deviation_mwh": 0.3,
+              "actual_mwh": 5.0,
+              "actual_proxy": false,
+              "band_lower_mwh": 4.465,
+              "band_upper_mwh": 4.935,
+              "baseline_charge_yuan": 0.0,
+              "charge_yuan": 22.75,
+              "declared_mwh": 4.7,
+              "deviation_mwh": 0.3,
+              "excess_mwh": 0.065,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 1,
+              "time": "2026-11-21T01:00+08:00"
+            },
+            {
+              "abs_deviation_mwh": 0.3,
+              "actual_mwh": 5.0,
+              "actual_proxy": false,
+              "band_lower_mwh": 4.465,
+              "band_upper_mwh": 4.935,
+              "baseline_charge_yuan": 0.0,
+              "charge_yuan": 22.75,
+              "declared_mwh": 4.7,
+              "deviation_mwh": 0.3,
+              "excess_mwh": 0.065,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 1,
+              "time": "2026-11-21T02:00+08:00"
+            }
+          ],
+          "metrics": {
+            "actual_proxy_hours": 0,
+            "avg_absolute_deviation_mwh": 0.3,
+            "charge_delta_vs_p50_baseline_yuan": 68.25,
+            "charge_estimate_yuan": 68.25,
+            "hours": 3,
+            "over_band_rate": 1.0,
+            "p50_baseline_charge_yuan": 0.0
+          },
+          "period_id": "A1_hourly_with_actual",
+          "rulebook_gaps": [],
+          "rulebook_version": "shanxi-placeholder-v1",
+          "run_init": "2026-11-20T08:00+08:00",
+          "source": "fixture",
+          "status": "ok",
+          "strategy": {
+            "content_hash": "549a87441545",
+            "daily": {
+              "estimate_note": "总敞口估算取 p50 中性档为基准，三档分列见上；估算非结算值；占位系数，不可用于正式申报",
+              "p10_energy_mwh": 14.1,
+              "p10_excess_estimate_mwh": 0.0,
+              "p10_exposure_estimate_yuan": 0.0,
+              "p50_energy_mwh": 15.0,
+              "p50_excess_estimate_mwh": 0.195,
+              "p50_exposure_estimate_yuan": 68.25,
+              "p90_energy_mwh": 15.9,
+              "p90_excess_estimate_mwh": 1.095,
+              "p90_exposure_estimate_yuan": 383.25,
+              "pv_energy_mwh": 0.0,
+              "total_exposure_estimate_yuan": 68.25,
+              "wind_energy_mwh": 15.0
+            },
+            "disclaimer": "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准",
+            "judgements": [
+              {
+                "field_path": "uncertainty.steep_segment_factor",
+                "placeholder": true,
+                "rule": "uncertainty.steep_segment_factor",
+                "source": "占位规则，待核对",
+                "trigger": "cut_in < hub_ws < rated 的逐行触发次数",
+                "triggered": 0,
+                "value": 0.12
+              },
+              {
+                "field_path": "uncertainty.near_cutout_factor",
+                "placeholder": true,
+                "rule": "uncertainty.near_cutout_factor",
+                "source": "占位规则，待核对",
+                "trigger": "hub_ws ≥ 0.8×cut_out 且未切出的逐行触发次数",
+                "triggered": 0,
+                "value": 0.25
+              },
+              {
+                "field_path": "uncertainty.broken_cloud_factor",
+                "placeholder": true,
+                "rule": "uncertainty.broken_cloud_factor",
+                "source": "占位规则，待核对",
+                "trigger": "0.3 < cldt < 0.8 且有日照的逐行触发次数",
+                "triggered": 0,
+                "value": 0.18
+              },
+              {
+                "field_path": "uncertainty.lead_time_growth_per_day",
+                "placeholder": true,
+                "rule": "uncertainty.lead_time_growth_per_day",
+                "source": "占位规则，待核对",
+                "trigger": "距起报天数 D ≥ 1 的逐行触发次数；D 来自行内时间与 time_init",
+                "triggered": 3,
+                "value": 0.06
+              },
+              {
+                "field_path": "uncertainty.k_cap",
+                "placeholder": true,
+                "rule": "uncertainty.k_cap",
+                "source": "占位规则，待核对",
+                "trigger": "k 达到上限的行数",
+                "triggered": 0,
+                "value": 0.45
+              },
+              {
+                "field_path": "deviation.tolerance_band_pct",
+                "placeholder": true,
+                "rule": "deviation.tolerance_band_pct",
+                "source": "占位规则，待核对",
+                "trigger": "免考核带应用段数（每段一次）",
+                "triggered": 1,
+                "value": 5.0
+              },
+              {
+                "field_path": "deviation.band_basis",
+                "placeholder": true,
+                "rule": "deviation.band_basis",
+                "source": "占位规则，待核对",
+                "trigger": "免考核带的基准口径（占位待核对）",
+                "triggered": 1,
+                "value": "declared_energy"
+              },
+              {
+                "field_path": "deviation.excess_charge.formula",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.formula",
+                "source": "占位规则，待核对",
+                "trigger": "超带公式应用段数",
+                "triggered": 1,
+                "value": "linear"
+              },
+              {
+                "field_path": "deviation.excess_charge.coefficient",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.coefficient",
+                "source": "占位规则，待核对",
+                "trigger": "超带系数应用段数",
+                "triggered": 1,
+                "value": 1.0
+              },
+              {
+                "field_path": "deviation.excess_charge.reference_price_value",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.reference_price_value",
+                "source": "占位规则，待核对",
+                "trigger": "参考价应用段数",
+                "triggered": 1,
+                "value": 350.0
+              },
+              {
+                "field_path": "deviation.excess_charge.cap_yuan",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.cap_yuan",
+                "source": "占位规则，待核对",
+                "trigger": "超带上限（null 表示不设上限，待核对）",
+                "triggered": 0,
+                "value": null
+              },
+              {
+                "field_path": "uncertainty.method_note",
+                "placeholder": true,
+                "rule": "uncertainty.method_note",
+                "source": "占位规则，待核对",
+                "trigger": "经验近似口径，全量输出统一标注",
+                "triggered": 1,
+                "value": "经验近似，非统计分位数；上游无集合预报（占位待核对）"
+              }
+            ],
+            "quantile_caveat": "经验近似，非统计分位数；上游无集合预报"
+          },
+          "subhourly_reference": null
+        },
+        {
+          "aggregation": {
+            "hourly_rows": 3,
+            "input_rows": 12,
+            "resolution": "15min"
+          },
+          "case_id": "wind_p10_declare",
+          "data_gaps": [],
+          "declared_quantile": "p10",
+          "hourly": [
+            {
+              "abs_deviation_mwh": 0.4,
+              "actual_mwh": 4.3,
+              "actual_proxy": false,
+              "band_lower_mwh": 4.465,
+              "band_upper_mwh": 4.935,
+              "baseline_charge_yuan": 157.5,
+              "charge_yuan": 57.75,
+              "declared_mwh": 4.7,
+              "deviation_mwh": -0.4,
+              "excess_mwh": 0.165,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 4,
+              "time": "2026-11-21T00:00+08:00"
+            },
+            {
+              "abs_deviation_mwh": 0.4,
+              "actual_mwh": 4.3,
+              "actual_proxy": false,
+              "band_lower_mwh": 4.465,
+              "band_upper_mwh": 4.935,
+              "baseline_charge_yuan": 157.5,
+              "charge_yuan": 57.75,
+              "declared_mwh": 4.7,
+              "deviation_mwh": -0.4,
+              "excess_mwh": 0.165,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 4,
+              "time": "2026-11-21T01:00+08:00"
+            },
+            {
+              "abs_deviation_mwh": 0.4,
+              "actual_mwh": 4.3,
+              "actual_proxy": false,
+              "band_lower_mwh": 4.465,
+              "band_upper_mwh": 4.935,
+              "baseline_charge_yuan": 157.5,
+              "charge_yuan": 57.75,
+              "declared_mwh": 4.7,
+              "deviation_mwh": -0.4,
+              "excess_mwh": 0.165,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 4,
+              "time": "2026-11-21T02:00+08:00"
+            }
+          ],
+          "metrics": {
+            "actual_proxy_hours": 0,
+            "avg_absolute_deviation_mwh": 0.4,
+            "charge_delta_vs_p50_baseline_yuan": -299.25,
+            "charge_estimate_yuan": 173.25,
+            "hours": 3,
+            "over_band_rate": 1.0,
+            "p50_baseline_charge_yuan": 472.5
+          },
+          "period_id": "A2_15min_with_actual",
+          "rulebook_gaps": [],
+          "rulebook_version": "shanxi-placeholder-v1",
+          "run_init": "2026-11-20T08:00+08:00",
+          "source": "fixture",
+          "status": "ok",
+          "strategy": {
+            "content_hash": "549a87441545",
+            "daily": {
+              "estimate_note": "总敞口估算取 p50 中性档为基准，三档分列见上；估算非结算值；占位系数，不可用于正式申报",
+              "p10_energy_mwh": 14.1,
+              "p10_excess_estimate_mwh": 0.0,
+              "p10_exposure_estimate_yuan": 0.0,
+              "p50_energy_mwh": 15.0,
+              "p50_excess_estimate_mwh": 0.195,
+              "p50_exposure_estimate_yuan": 68.25,
+              "p90_energy_mwh": 15.9,
+              "p90_excess_estimate_mwh": 1.095,
+              "p90_exposure_estimate_yuan": 383.25,
+              "pv_energy_mwh": 0.0,
+              "total_exposure_estimate_yuan": 68.25,
+              "wind_energy_mwh": 15.0
+            },
+            "disclaimer": "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准",
+            "judgements": [
+              {
+                "field_path": "uncertainty.steep_segment_factor",
+                "placeholder": true,
+                "rule": "uncertainty.steep_segment_factor",
+                "source": "占位规则，待核对",
+                "trigger": "cut_in < hub_ws < rated 的逐行触发次数",
+                "triggered": 0,
+                "value": 0.12
+              },
+              {
+                "field_path": "uncertainty.near_cutout_factor",
+                "placeholder": true,
+                "rule": "uncertainty.near_cutout_factor",
+                "source": "占位规则，待核对",
+                "trigger": "hub_ws ≥ 0.8×cut_out 且未切出的逐行触发次数",
+                "triggered": 0,
+                "value": 0.25
+              },
+              {
+                "field_path": "uncertainty.broken_cloud_factor",
+                "placeholder": true,
+                "rule": "uncertainty.broken_cloud_factor",
+                "source": "占位规则，待核对",
+                "trigger": "0.3 < cldt < 0.8 且有日照的逐行触发次数",
+                "triggered": 0,
+                "value": 0.18
+              },
+              {
+                "field_path": "uncertainty.lead_time_growth_per_day",
+                "placeholder": true,
+                "rule": "uncertainty.lead_time_growth_per_day",
+                "source": "占位规则，待核对",
+                "trigger": "距起报天数 D ≥ 1 的逐行触发次数；D 来自行内时间与 time_init",
+                "triggered": 3,
+                "value": 0.06
+              },
+              {
+                "field_path": "uncertainty.k_cap",
+                "placeholder": true,
+                "rule": "uncertainty.k_cap",
+                "source": "占位规则，待核对",
+                "trigger": "k 达到上限的行数",
+                "triggered": 0,
+                "value": 0.45
+              },
+              {
+                "field_path": "deviation.tolerance_band_pct",
+                "placeholder": true,
+                "rule": "deviation.tolerance_band_pct",
+                "source": "占位规则，待核对",
+                "trigger": "免考核带应用段数（每段一次）",
+                "triggered": 1,
+                "value": 5.0
+              },
+              {
+                "field_path": "deviation.band_basis",
+                "placeholder": true,
+                "rule": "deviation.band_basis",
+                "source": "占位规则，待核对",
+                "trigger": "免考核带的基准口径（占位待核对）",
+                "triggered": 1,
+                "value": "declared_energy"
+              },
+              {
+                "field_path": "deviation.excess_charge.formula",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.formula",
+                "source": "占位规则，待核对",
+                "trigger": "超带公式应用段数",
+                "triggered": 1,
+                "value": "linear"
+              },
+              {
+                "field_path": "deviation.excess_charge.coefficient",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.coefficient",
+                "source": "占位规则，待核对",
+                "trigger": "超带系数应用段数",
+                "triggered": 1,
+                "value": 1.0
+              },
+              {
+                "field_path": "deviation.excess_charge.reference_price_value",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.reference_price_value",
+                "source": "占位规则，待核对",
+                "trigger": "参考价应用段数",
+                "triggered": 1,
+                "value": 350.0
+              },
+              {
+                "field_path": "deviation.excess_charge.cap_yuan",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.cap_yuan",
+                "source": "占位规则，待核对",
+                "trigger": "超带上限（null 表示不设上限，待核对）",
+                "triggered": 0,
+                "value": null
+              },
+              {
+                "field_path": "uncertainty.method_note",
+                "placeholder": true,
+                "rule": "uncertainty.method_note",
+                "source": "占位规则，待核对",
+                "trigger": "经验近似口径，全量输出统一标注",
+                "triggered": 1,
+                "value": "经验近似，非统计分位数；上游无集合预报（占位待核对）"
+              }
+            ],
+            "quantile_caveat": "经验近似，非统计分位数；上游无集合预报"
+          },
+          "subhourly_reference": {
+            "hourly_rows": 3,
+            "input_rows": 12,
+            "mark": "插值重建（非原生 15min 数据）",
+            "note": "96 点亚小时形态仅作参考；小时口径对账为准，不得当作原生 15min 数据使用",
+            "used_for_reconciliation": false
+          }
+        }
+      ],
+      "source": "fixture"
+    },
+    {
+      "case_id": "p50_no_actual_proxy",
+      "declared_quantile": "p50",
+      "periods": [
+        {
+          "aggregation": {
+            "hourly_rows": 2,
+            "input_rows": 2,
+            "resolution": "1h"
+          },
+          "case_id": "p50_no_actual_proxy",
+          "data_gaps": [
+            "2 小时实况缺失，以 P50 作代理（actual_proxy: true）；代理样本偏差按构造为 0，不得据此判断策略效果"
+          ],
+          "declared_quantile": "p50",
+          "hourly": [
+            {
+              "abs_deviation_mwh": 0.0,
+              "actual_mwh": 5.0,
+              "actual_proxy": true,
+              "band_lower_mwh": 4.75,
+              "band_upper_mwh": 5.25,
+              "baseline_charge_yuan": 0.0,
+              "charge_yuan": 0.0,
+              "declared_mwh": 5.0,
+              "deviation_mwh": 0.0,
+              "excess_mwh": 0.0,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 1,
+              "time": "2026-11-21T00:00+08:00"
+            },
+            {
+              "abs_deviation_mwh": 0.0,
+              "actual_mwh": 5.0,
+              "actual_proxy": true,
+              "band_lower_mwh": 4.75,
+              "band_upper_mwh": 5.25,
+              "baseline_charge_yuan": 0.0,
+              "charge_yuan": 0.0,
+              "declared_mwh": 5.0,
+              "deviation_mwh": 0.0,
+              "excess_mwh": 0.0,
+              "p10_mwh": 4.7,
+              "p50_mwh": 5.0,
+              "p90_mwh": 5.3,
+              "source_rows": 1,
+              "time": "2026-11-21T01:00+08:00"
+            }
+          ],
+          "metrics": {
+            "actual_proxy_hours": 2,
+            "avg_absolute_deviation_mwh": 0.0,
+            "charge_delta_vs_p50_baseline_yuan": 0.0,
+            "charge_estimate_yuan": 0.0,
+            "hours": 2,
+            "over_band_rate": 0.0,
+            "p50_baseline_charge_yuan": 0.0
+          },
+          "period_id": "B1_no_actual",
+          "rulebook_gaps": [],
+          "rulebook_version": "shanxi-placeholder-v1",
+          "run_init": "2026-11-20T08:00+08:00",
+          "source": "fixture",
+          "status": "ok",
+          "strategy": {
+            "content_hash": "549a87441545",
+            "daily": {
+              "estimate_note": "总敞口估算取 p50 中性档为基准，三档分列见上；估算非结算值；占位系数，不可用于正式申报",
+              "p10_energy_mwh": 9.4,
+              "p10_excess_estimate_mwh": 0.1,
+              "p10_exposure_estimate_yuan": 35.0,
+              "p50_energy_mwh": 10.0,
+              "p50_excess_estimate_mwh": 0.0,
+              "p50_exposure_estimate_yuan": 0.0,
+              "p90_energy_mwh": 10.6,
+              "p90_excess_estimate_mwh": 0.1,
+              "p90_exposure_estimate_yuan": 35.0,
+              "pv_energy_mwh": 0.0,
+              "total_exposure_estimate_yuan": 0.0,
+              "wind_energy_mwh": 10.0
+            },
+            "disclaimer": "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准",
+            "judgements": [
+              {
+                "field_path": "uncertainty.steep_segment_factor",
+                "placeholder": true,
+                "rule": "uncertainty.steep_segment_factor",
+                "source": "占位规则，待核对",
+                "trigger": "cut_in < hub_ws < rated 的逐行触发次数",
+                "triggered": 0,
+                "value": 0.12
+              },
+              {
+                "field_path": "uncertainty.near_cutout_factor",
+                "placeholder": true,
+                "rule": "uncertainty.near_cutout_factor",
+                "source": "占位规则，待核对",
+                "trigger": "hub_ws ≥ 0.8×cut_out 且未切出的逐行触发次数",
+                "triggered": 0,
+                "value": 0.25
+              },
+              {
+                "field_path": "uncertainty.broken_cloud_factor",
+                "placeholder": true,
+                "rule": "uncertainty.broken_cloud_factor",
+                "source": "占位规则，待核对",
+                "trigger": "0.3 < cldt < 0.8 且有日照的逐行触发次数",
+                "triggered": 0,
+                "value": 0.18
+              },
+              {
+                "field_path": "uncertainty.lead_time_growth_per_day",
+                "placeholder": true,
+                "rule": "uncertainty.lead_time_growth_per_day",
+                "source": "占位规则，待核对",
+                "trigger": "距起报天数 D ≥ 1 的逐行触发次数；D 来自行内时间与 time_init",
+                "triggered": 2,
+                "value": 0.06
+              },
+              {
+                "field_path": "uncertainty.k_cap",
+                "placeholder": true,
+                "rule": "uncertainty.k_cap",
+                "source": "占位规则，待核对",
+                "trigger": "k 达到上限的行数",
+                "triggered": 0,
+                "value": 0.45
+              },
+              {
+                "field_path": "deviation.tolerance_band_pct",
+                "placeholder": true,
+                "rule": "deviation.tolerance_band_pct",
+                "source": "占位规则，待核对",
+                "trigger": "免考核带应用段数（每段一次）",
+                "triggered": 1,
+                "value": 5.0
+              },
+              {
+                "field_path": "deviation.band_basis",
+                "placeholder": true,
+                "rule": "deviation.band_basis",
+                "source": "占位规则，待核对",
+                "trigger": "免考核带的基准口径（占位待核对）",
+                "triggered": 1,
+                "value": "declared_energy"
+              },
+              {
+                "field_path": "deviation.excess_charge.formula",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.formula",
+                "source": "占位规则，待核对",
+                "trigger": "超带公式应用段数",
+                "triggered": 1,
+                "value": "linear"
+              },
+              {
+                "field_path": "deviation.excess_charge.coefficient",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.coefficient",
+                "source": "占位规则，待核对",
+                "trigger": "超带系数应用段数",
+                "triggered": 1,
+                "value": 1.0
+              },
+              {
+                "field_path": "deviation.excess_charge.reference_price_value",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.reference_price_value",
+                "source": "占位规则，待核对",
+                "trigger": "参考价应用段数",
+                "triggered": 1,
+                "value": 350.0
+              },
+              {
+                "field_path": "deviation.excess_charge.cap_yuan",
+                "placeholder": true,
+                "rule": "deviation.excess_charge.cap_yuan",
+                "source": "占位规则，待核对",
+                "trigger": "超带上限（null 表示不设上限，待核对）",
+                "triggered": 0,
+                "value": null
+              },
+              {
+                "field_path": "uncertainty.method_note",
+                "placeholder": true,
+                "rule": "uncertainty.method_note",
+                "source": "占位规则，待核对",
+                "trigger": "经验近似口径，全量输出统一标注",
+                "triggered": 1,
+                "value": "经验近似，非统计分位数；上游无集合预报（占位待核对）"
+              }
+            ],
+            "quantile_caveat": "经验近似，非统计分位数；上游无集合预报"
+          },
+          "subhourly_reference": null
+        },
+        {
+          "case_id": "p50_no_actual_proxy",
+          "data_gaps": [],
+          "period_id": "B2_rulebook_gap",
+          "reason": "规则版本/文件缺失或不可用，整期跳过；不回填当前规则",
+          "rulebook_gaps": [
+            "rulebook_version=shanxi-placeholder-v9-missing 未在 case.rulebook_files 注册：跳过该期（不回填当前规则）"
+          ],
+          "rulebook_version": "shanxi-placeholder-v9-missing",
+          "run_init": "2026-11-20T08:00+08:00",
+          "source": "fixture",
+          "status": "skipped"
+        }
+      ],
+      "source": "fixture"
+    }
+  ],
+  "disclaimer": "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准。回测电费为估算非结算值，仅描述该样本上的计算结果。",
+  "format_version": 1,
+  "groups": [
+    {
+      "actual_proxy_hours": 2,
+      "avg_absolute_deviation_mwh": 0.2625,
+      "cases": 2,
+      "charge_delta_vs_p50_baseline_yuan": -231.0,
+      "charge_estimate_yuan": 241.5,
+      "hours": 8,
+      "over_band_rate": 0.75,
+      "p50_baseline_charge_yuan": 472.5,
+      "periods": 3,
+      "rulebook_version": "shanxi-placeholder-v1",
+      "source": "fixture"
+    }
+  ],
+  "limits": [
+    "结论仅描述在该样本上的计算结果（离线 fixture）；不输出胜率、不做参数寻优、不声称策略有效性",
+    "偏差考核对账按小时口径；15min 输入先聚合到小时；96 点亚小时形态仅作参考并标注「插值重建」",
+    "实况缺失以 P50 作代理并标 actual_proxy: true；代理样本偏差按构造为 0，不得据此判断策略效果",
+    "规则与系数全部占位待核对；电费为估算非结算值，不可用于正式申报",
+    "指标按 rulebook_version 分组、按来源（fixture / history）分列、不混算；真实历史档本版未实现"
+  ],
+  "profile": "backtest_offline",
+  "reconciliation_granularity": "hourly"
+}

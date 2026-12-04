@@ -6,6 +6,24 @@
 
 ## [未发布]
 
+## [0.8.0] - 2026-12-04
+
+### 新增
+
+- 三个新工具：`forecast_revision`（零额度，本地对比最新起报与上一期快照，输出风速/辐照/理论电量 ΔMWh 与爬坡时刻漂移，包装为日内预期差信号，仅读本地缓存、不发请求）、`trading_snapshot`（按山西 96 点时段表聚合风光理论出力与电量，标注负电价/深谷高危窗口与晚高峰净负荷爬坡；规则占位，不可用于正式申报）、`get_history`（按日期区间与起报时次返回逐时行与覆盖情况，供回测与误差统计复用）
+- `history.py` 历史取数数据层：9 要素白名单、`hist_sub_id` / `hist_sub_id2` 双订阅路由（新增 `hist_sub_id2` 配置键，单次跨度 ≤10 天）、前置校验（仅 `t_res=1h`、08/20 起报、坐标范围）、独立长期缓存与按订阅分账的额度台账；`ws50m` 任何路径都不下发；两订阅均仅 1h；真实调用需按次授权（按链接计费），本版零真实请求
+- `scripts/backtest.py` 回测 harness 默认离线档：本地 fixture → 策略纯函数 → 小时口径对账 → JSON + markdown；只写仓库内指定目录、不读凭据、零联网零额度；真实历史回测档只留接口说明、未实现
+
+### 变更
+
+- 15min 工具层回退：请求 15min 且订阅未授权（上游 20010）时不发 15min 请求，改为本地 1h→15min 阶跃保持重采样（`step_hold`）并在返回中显性标注（`reason` / `interpolation`）；未知 `t_res` fail-fast，不静默回退到 1h
+- `render.py` 的 `t_res` → `step_hours` 贯通：`three_day_outlook` / `day_ahead_trading_brief` 两 profile 的电量累计按实际步长（1h=1.0、15min=0.25），payload 新增 `t_res` / `step_hours`；成稿 `format_version` 不变（`three_day_outlook` 仍 1、`day_ahead_trading_brief` 仍 2），金样本未重做
+- `client.py` 的 `_request` 新增 `path` 参数并接入历史数据层；既有工具对外签名与口径不变，`daily_summary` 未动
+
+### 测试
+
+- 离线测试 222 → 332 项（+110：revision 20 + backtest 9 + trading 20 + history 37 + step_hours 6 + tools_080 18），unittest 全绿，零网络零额度；stdio 冒烟 11 工具、`calls_used=0`、退出码 0；真实请求 0 次
+
 ## [0.7.1] - 2026-12-04
 
 ### 变更（成稿格式，day_ahead_trading_brief format_version 1→2）
