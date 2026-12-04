@@ -423,7 +423,7 @@ scripts/        fetch_fixture.py（1 次额度）/ smoke_stdio.py（零额度）
 ```bash
 .venv/bin/python - <<'PY'
 from pathlib import Path
-from tests.test_offline import RenderProfileTest
+from tests import test_offline
 from tianji_power_mcp import render, rulebook
 
 series, window = test_offline.RenderProfileTest._fixture()
