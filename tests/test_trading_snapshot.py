@@ -67,6 +67,33 @@ def close(a, b) -> bool:
     return math.isclose(float(a), float(b), rel_tol=1e-12, abs_tol=1e-12)
 
 
+def assert_json_close(tc: unittest.TestCase, actual, expected, path: str = "") -> None:
+    """金样本整体比对：浮点用 isclose(rel_tol=1e-12) 容差。
+
+    Python 3.12 起内置 sum() 改用补偿求和，同一组浮点在不同版本尾数可差
+    1e-14（如 5.305499999999995 vs 5.3055）；金样本是字节锁定的契约，
+    不按任一版本重生成，改比对口径而非改输出（沿用 0.7.0 的 isclose 修法）。
+    """
+    label = path or "<root>"
+    if isinstance(expected, dict):
+        tc.assertIsInstance(actual, dict, label)
+        tc.assertEqual(set(actual), set(expected), label)
+        for key in expected:
+            assert_json_close(tc, actual[key], expected[key], f"{label}.{key}")
+    elif isinstance(expected, list):
+        tc.assertIsInstance(actual, list, label)
+        tc.assertEqual(len(actual), len(expected), label)
+        for index, (a, e) in enumerate(zip(actual, expected)):
+            assert_json_close(tc, a, e, f"{label}[{index}]")
+    elif isinstance(expected, bool) or expected is None or isinstance(expected, (str, int)):
+        tc.assertEqual(actual, expected, label)
+    elif isinstance(expected, float):
+        tc.assertIsInstance(actual, (int, float), label)
+        tc.assertTrue(close(actual, expected), f"{label}: {actual!r} != {expected!r}")
+    else:
+        tc.assertEqual(actual, expected, label)
+
+
 def by_segment(out: dict) -> dict:
     return {seg["segment"]: seg for seg in out["segments"]}
 
@@ -331,7 +358,7 @@ class GoldenTest(unittest.TestCase):
     def test_output_matches_golden(self):
         self.assertTrue(GOLDEN.is_file(), "缺少金样本：见模块 docstring 的重生成命令")
         expected = json.loads(GOLDEN.read_text(encoding="utf-8"))
-        self.assertEqual(json.loads(json.dumps(snapshot())), expected)
+        assert_json_close(self, json.loads(json.dumps(snapshot())), expected)
 
 
 if __name__ == "__main__":
