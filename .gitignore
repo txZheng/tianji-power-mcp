@@ -20,3 +20,7 @@ node_modules/
 
 # 本地交接笔记（含本机路径与运维细节，不入公库）
 HANDOFF.md
+
+# 历史 API 联调探针结果（含本机路径、额度/用量细节与订阅标识片段，不入公库）
+scripts/probe_history_result.md
+scripts/probe_history_result2.md
