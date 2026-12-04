@@ -14,6 +14,7 @@
 - `get_history` 暴露末尾可选参数 `time_start` / `time_end`（默认空串、旧调用行为不变），原样透传为历史端点的 `timeStart` / `timeEnd`；格式仍待联调确认（设计 §9.5），工具描述与 docstring 已标注。新增 `tests/test_history_params.py`（6 项：签名、空默认请求形状、原样透传、缓存键隔离与复用、既有行为零变化、零联网）
 - 新增 `scripts/probe_history_confirm.py`：默认 dry-run 只打印链接网格/参数/预算/判读方法（真实请求 0 次、不读凭据）；显式 `--yes` 才经既有凭据发现与 client 请求机制发起，6 条链接硬上限、`--budget` 超限整体中止、响应脱敏落盘 `.runtime/probe_history/` 并支持读盘复用；覆盖 §9.5 的 timeStart/timeEnd 格式、real_sub_id 可用性、其他全要素单位，三项无法由响应判读的待确认项留在 HANDOFF 说明
 - 签名守护断言随参数扩展更新：`tests/test_tools_080.py` 的 `get_history` 期望参数列表末尾追加 `time_start` / `time_end`（其余参数名/顺序/默认值断言保持原样）；全量 339 → 345 项全绿
+- 探针补测 `timeStart`/`timeEnd=yyyyMMddHHmm`（task 081 第二轮，2 次真实调用）：新增 `--links` 子集参数并用 `--budget 2` 限流，仅跑 2 条新链接、旧 6 条读盘跳过；两条均 200，确认 12 位格式被接受、timeStart/timeEnd 均为闭区间含端点，上一轮 20005 的 `detail` 线索实锤；判读与工具层校验建议写入 HANDOFF §9，未改工具代码
 
 ## [0.8.0] - 2026-12-04
 
