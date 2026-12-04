@@ -847,6 +847,8 @@ def trading_snapshot(
     description=(
         "历史气象数据取数：按日期区间与起报时次返回逐时行与覆盖情况，供回测与误差统计复用；"
         "两订阅自动路由，仅 t_res=1h；按链接调用次数计费（N 天 × M 时次），真实调用需按次授权。"
+        "可选 time_start / time_end 原样透传为 timeStart / timeEnd，格式待联调确认（设计 §9.5），"
+        "默认空串不发送。"
     )
 )
 def get_history(
@@ -858,7 +860,10 @@ def get_history(
     fields: list[str] | None = None,
     limit: int = 0,
     subscription: str = "auto",
+    time_start: str = "",
+    time_end: str = "",
 ) -> dict:
+    """time_start / time_end 原样透传（格式待联调确认，§9.5）；默认空串行为不变。"""
     try:
         hours = history.normalize_init_hours(init_hours)
         base_time, span = _history_grid(start_date, end_date, hours)
@@ -872,6 +877,8 @@ def get_history(
             init_hours=hours,
             subscription=subscription,
             limit=limit,
+            time_start=time_start,
+            time_end=time_end,
         )
     except (TianjiError, ValueError, TypeError) as exc:
         return _error(exc)

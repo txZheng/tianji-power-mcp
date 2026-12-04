@@ -11,6 +11,8 @@
 - 15min 工具层回退从「仅新工具接入」扩展到全部接受 `t_res` 的既有工具：`theoretical_power`、`wind_solar_snapshot`、`get_dataset`、`daily_summary` 统一走 `_series_for_resolution`。已知未授权（能力申报不含 15min）时零 15min 请求、只取 1h 一次并本地阶跃保持重采样；能力未知时尝试 15min，遇 20010 再回退；非法 `t_res` 一律 fail-fast
 - 上述工具在 15min 回退路径的返回 `data` 中补 `resample`（`source=resampled_from_1h`、`interpolation/method=step_hold`、`from_t_res=1h`、`to_t_res=15min`、`reason` 与 `data_gap`）与 `data_gaps` 条目，显性标注、不静默；`step_hours` 仍按 `t_res=15min` 取 0.25，电量与 1h 守恒。默认 1h 路径逐字节不变，`daily_summary` 未新增聚合功能
 - 测试 332 → 339 项：新增 `tests/test_15min_fallback_tools.py`（7 项，覆盖四工具的已知未授权 / 20010 运行时回退 / 原生 15min / 非法 `t_res` / 默认 1h / 电量守恒，全程 fake client + socket 打桩）；`tests/test_15min.py` 中 `theoretical_power` 的旧「15min 透传」断言改为「已知未授权零 15min 请求 + 1h 重采样 + 标注」；stdio 冒烟 11 工具 `calls_used=0`、退出码 0，真实请求 0 次
+- `get_history` 暴露末尾可选参数 `time_start` / `time_end`（默认空串、旧调用行为不变），原样透传为历史端点的 `timeStart` / `timeEnd`；格式仍待联调确认（设计 §9.5），工具描述与 docstring 已标注。新增 `tests/test_history_params.py`（6 项：签名、空默认请求形状、原样透传、缓存键隔离与复用、既有行为零变化、零联网）
+- 新增 `scripts/probe_history_confirm.py`：默认 dry-run 只打印链接网格/参数/预算/判读方法（真实请求 0 次、不读凭据）；显式 `--yes` 才经既有凭据发现与 client 请求机制发起，6 条链接硬上限、`--budget` 超限整体中止、响应脱敏落盘 `.runtime/probe_history/` 并支持读盘复用；覆盖 §9.5 的 timeStart/timeEnd 格式、real_sub_id 可用性、其他全要素单位，三项无法由响应判读的待确认项留在 HANDOFF 说明
 
 ## [0.8.0] - 2026-12-04
 
