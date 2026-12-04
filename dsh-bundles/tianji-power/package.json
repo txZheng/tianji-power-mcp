@@ -1,6 +1,6 @@
 {
   "name": "tianji-power-mcp",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "exports": { "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
