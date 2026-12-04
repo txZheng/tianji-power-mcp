@@ -95,26 +95,26 @@ class GetHistoryParamsTest(unittest.TestCase):
         self.assertEqual(out["data"]["time_end"], "")
 
     def test_nonempty_window_passes_through_verbatim(self):
-        out = self._call(time_start="TBD-start", time_end="TBD-end")
+        out = self._call(time_start="202612040000", time_end="202612040600")
         self.assertTrue(out["ok"], out.get("error"))
         params = self.calls[0]["params"]
-        self.assertEqual(params["timeStart"], "TBD-start")
-        self.assertEqual(params["timeEnd"], "TBD-end")
-        self.assertEqual(out["data"]["time_start"], "TBD-start")
-        self.assertEqual(out["data"]["time_end"], "TBD-end")
+        self.assertEqual(params["timeStart"], "202612040000")
+        self.assertEqual(params["timeEnd"], "202612040600")
+        self.assertEqual(out["data"]["time_start"], "202612040000")
+        self.assertEqual(out["data"]["time_end"], "202612040600")
         # 既有输出契约零变化
         self.assertEqual(out["api"]["mode"], "history_by_link")
         self.assertEqual(out["api"]["links"], 1)
         self.assertIn("按链接调用次数计费", out["source"])
 
     def test_cache_key_separates_time_windows_and_reuses_same_one(self):
-        first = self._call(time_start="TBD-a", time_end="TBD-b")
+        first = self._call(time_start="202612040000", time_end="202612040600")
         self.assertTrue(first["ok"], first.get("error"))
         self.assertEqual(len(self.calls), 1)
-        second = self._call(time_start="TBD-c", time_end="TBD-d")
+        second = self._call(time_start="202612050000", time_end="202612050600")
         self.assertTrue(second["ok"], second.get("error"))
         self.assertEqual(len(self.calls), 2, "不同 timeStart/timeEnd 必须另占缓存条目")
-        again = self._call(time_start="TBD-a", time_end="TBD-b")
+        again = self._call(time_start="202612040000", time_end="202612040600")
         self.assertTrue(again["ok"], again.get("error"))
         self.assertEqual(len(self.calls), 2, "同参数二次调用应命中缓存、零请求")
         self.assertTrue(again["data"]["quota_usage"]["cache_hit"])
@@ -139,15 +139,84 @@ class GetHistoryParamsTest(unittest.TestCase):
             "hist_sub_id", LOC, "1h", "2026120108", 1, 0, init_hours=[8]
         )
         windowed = history.history_cache_key(
-            "hist_sub_id", LOC, "1h", "2026120108", 1, 0, "TBD-a", "TBD-b", [8]
+            "hist_sub_id", LOC, "1h", "2026120108", 1, 0, "202612040000", "202612040600", [8]
         )
         self.assertNotEqual(base, windowed)
         self.assertEqual(
             history.history_cache_key(
-                "hist_sub_id", LOC, "1h", "2026120108", 1, 0, "TBD-a", "TBD-b", [8]
+                "hist_sub_id", LOC, "1h", "2026120108", 1, 0, "202612040000", "202612040600", [8]
             ),
             windowed,
         )
+
+    def test_invalid_format_rejected_without_any_request(self):
+        for bad in ("20261204000", "2026120400000", "20261204000x", "2026-12-04 00:00"):
+            with self.subTest(bad=bad), no_network():
+                out = self._call(time_start=bad)
+            self.assertFalse(out["ok"], out)
+            self.assertEqual(out["error_type"], "TianjiError")
+            self.assertIn("12 位 yyyyMMddHHmm", out["error"])
+            self.assertIn("202612040000", out["error"])
+            self.assertEqual(self.calls, [], "格式校验失败不得发任何请求")
+        # time_end 单独非法同样在本地拦截
+        with no_network():
+            out = self._call(time_end="bad")
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(self.calls, [])
+
+    def test_nonexistent_calendar_time_rejected_without_any_request(self):
+        for bad in ("202613040000", "202612042560", "202612003000", "202602300000"):
+            with self.subTest(bad=bad), no_network():
+                out = self._call(time_start=bad)
+            self.assertFalse(out["ok"], out)
+            self.assertIn("12 位 yyyyMMddHHmm", out["error"])
+            self.assertIn("日期时间不存在", out["error"])
+            self.assertEqual(self.calls, [], "日历非法不得发任何请求")
+        with no_network():
+            out = self._call(time_end="202612042560")
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(self.calls, [])
+
+    def test_start_after_end_rejected_without_any_request(self):
+        with no_network():
+            out = self._call(time_start="202612040600", time_end="202612040000")
+        self.assertFalse(out["ok"], out)
+        self.assertIn("time_end 不得早于 time_start", out["error"])
+        self.assertEqual(self.calls, [], "区间倒置不得发任何请求")
+        # 闭区间含两端：相等值允许，且逐字透传
+        same = self._call(time_start="202612040000", time_end="202612040000")
+        self.assertTrue(same["ok"], same.get("error"))
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0]["params"]["timeStart"], "202612040000")
+        self.assertEqual(self.calls[0]["params"]["timeEnd"], "202612040000")
+
+    def test_empty_and_single_sided_windows_keep_request_shape(self):
+        out = self._call(time_start="", time_end="")
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("timeStart", self.calls[0]["params"])
+        self.assertNotIn("timeEnd", self.calls[0]["params"])
+        out = self._call(time_start="202612040000")
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[1]["params"]["timeStart"], "202612040000")
+        self.assertNotIn("timeEnd", self.calls[1]["params"])
+        out = self._call(time_end="202612040600")
+        self.assertTrue(out["ok"], out.get("error"))
+        self.assertEqual(len(self.calls), 3)
+        self.assertNotIn("timeStart", self.calls[2]["params"])
+        self.assertEqual(self.calls[2]["params"]["timeEnd"], "202612040600")
+
+    def test_description_and_docstring_reflect_measured_format(self):
+        doc = srv.get_history.__doc__ or ""
+        self.assertIn("yyyyMMddHHmm", doc)
+        self.assertIn("闭区间", doc)
+        self.assertNotIn("待联调确认", doc)
+        tool = srv.server._tool_manager.get_tool("get_history")
+        self.assertIn("格式已实测", tool.description)
+        self.assertIn("闭区间含两端", tool.description)
+        self.assertIn("非法值本地拒绝、不发请求", tool.description)
+        self.assertNotIn("待联调确认", tool.description)
 
 
 if __name__ == "__main__":

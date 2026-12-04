@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -843,12 +844,40 @@ def trading_snapshot(
     return _envelope(result, series, extra=extra)
 
 
+_HISTORY_TIME_HINT = "12 位 yyyyMMddHHmm（如 202612040000）"
+
+
+def _validate_history_time_window(time_start: str, time_end: str) -> tuple[str, str]:
+    """历史窗口参数本地校验：12 位 yyyyMMddHHmm、日历合法、start<=end；空串表示不发送。
+
+    格式与闭区间口径来自两轮真实探针（HANDOFF §9）；校验不通过一律 fail-fast，
+    不得进入 history 层，更不得发出任何请求。
+    """
+    def check(name: str, value: str) -> tuple[str, datetime | None]:
+        text = value if isinstance(value, str) else str(value)
+        if text == "":
+            return text, None
+        if not re.fullmatch(r"[0-9]{12}", text):
+            raise TianjiError(f"{name} 须为 {_HISTORY_TIME_HINT}，收到 {value!r}")
+        try:
+            parsed = datetime.strptime(text, "%Y%m%d%H%M")
+        except ValueError as exc:
+            raise TianjiError(f"{name} 须为 {_HISTORY_TIME_HINT}：日期时间不存在，收到 {value!r}") from exc
+        return text, parsed
+
+    start, start_dt = check("time_start", time_start)
+    end, end_dt = check("time_end", time_end)
+    if start_dt is not None and end_dt is not None and end_dt < start_dt:
+        raise TianjiError(f"time_end 不得早于 time_start：{time_start!r} > {time_end!r}")
+    return start, end
+
+
 @server.tool(
     description=(
         "历史气象数据取数：按日期区间与起报时次返回逐时行与覆盖情况，供回测与误差统计复用；"
         "两订阅自动路由，仅 t_res=1h；按链接调用次数计费（N 天 × M 时次），真实调用需按次授权。"
-        "可选 time_start / time_end 原样透传为 timeStart / timeEnd，格式待联调确认（设计 §9.5），"
-        "默认空串不发送。"
+        f"可选 time_start / time_end 原样透传为 timeStart / timeEnd，格式已实测为 {_HISTORY_TIME_HINT}，"
+        "闭区间含两端 [timeStart, timeEnd]；默认空串不发送，非法值本地拒绝、不发请求。"
     )
 )
 def get_history(
@@ -863,8 +892,10 @@ def get_history(
     time_start: str = "",
     time_end: str = "",
 ) -> dict:
-    """time_start / time_end 原样透传（格式待联调确认，§9.5）；默认空串行为不变。"""
+    """time_start / time_end 按 12 位 yyyyMMddHHmm 本地校验后原样透传为 timeStart / timeEnd；
+    格式已实测（HANDOFF §9），窗口为闭区间含两端；默认空串不发送，非法值 fail-fast 不发请求。"""
     try:
+        time_start, time_end = _validate_history_time_window(time_start, time_end)
         hours = history.normalize_init_hours(init_hours)
         base_time, span = _history_grid(start_date, end_date, hours)
         client = _client()
