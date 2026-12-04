@@ -97,7 +97,7 @@ L1 数据层   现有 7 工具 + client.py 取数缓存 + power/pv/daily/hints/d
 - 缓存：`client.py:336-386` 内存 TTL 600s + 磁盘缓存（键 `(loc,t_res)`，文件名 `client.py:232-234`，起报翻页即失效，24h 硬上限 `client.py:43`）+ JSONL 额度台账；额度计数在 `client.py:388-394`。历史取数另行设计长期缓存（键含日期区间、不过期失效，见 3.5），不与预报缓存混用。
 - 物理模型：`power.py`（三次方／自定义曲线，单机演示口径）、`pv.py`（GHI×PR×NOCT 温度修正，`tilt_gain` 默认 1.0）、`daily.py`（按自然日聚合，`step_hours` 已支持 0.25）、`derive.py`（露点、风切变、蒲福等级、白天判定）。
 - 风险提示：`hints.py` 常量阈值表（`hints.py:19-37`）、4 场景灾种集（`hints.py:40-45`）、逐行判据（`hints.py:75-143`）、事件合并与 `data_gaps`（`hints.py:146-192`）。
-- 现有 7 个 MCP 工具（`server.py`）：`get_capability`、`power_weather_hint`、`wind_solar_snapshot`、`theoretical_power`、`daily_summary`、`render_report`、`get_dataset`；stdio 入口 `server.py:445-450`。方向 B 的新工具必须继续复用这里的 `_envelope()` / `_error()` / `_window_for()` / `_client()`。
+- 现有 7 个 MCP 工具（`server.py`，设计时的历史清单）：`get_capability`、`power_weather_hint`、`wind_solar_snapshot`、`theoretical_power`、`daily_summary`、`render_report`、`get_dataset`；stdio 入口 `server.py:445-450`。（0.7.1 现状 8 个，新增 `get_rulebook`；本行为方向 B 的基线描述，按时间点保留。）方向 B 的新工具必须继续复用这里的 `_envelope()` / `_error()` / `_window_for()` / `_client()`。
 
 ### 2.2 L2 规则层：rulebook 配置化（新模块）
 
@@ -217,6 +217,7 @@ PROFILES["day_ahead_trading_brief"] = {
 ```
 
 - **输入：** `render_report` 现有参数（坐标／`period`／风光参数）+ 新增 `t_res="15min"`、`rulebook_version=""`；profile 名显式指定。
+- **实现注记（0.7.0）：** 实际实现默认 `t_res="1h"`：当前订阅仅授权 1h（`15min` 上游报 `20010` 未授权），工具层对 15min 请求回退到 1h；15min 端到端贯通排期 0.8.0。上方设计原文不变，此处只标注实现差异。
 - **输出：** 字节稳定 markdown + `payload`（`segments`、`strategy`、`rulebook_version`、`content_hash`、`judgements`、`data_gaps`、`rulebook_gaps`）。固定段序见 2.4。
 - **额度代价：** 复用缓存，0 次（必要时仅首次取数 1 次）。
 - **离线测试：** 新增金样本 `tests/fixtures/render_day_ahead_trading_brief.golden.md`；CI 看护；改格式升 `format_version` + 重做金样本 + CHANGELOG（`CHANGELOG.md:41`）。
@@ -542,7 +543,7 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 ### 5.4 热更新与版本纪律
 
 - 规则文件改动只改 `rules/shanxi/`，**不升 MCP 版本**；加载时重新计算 `content_hash`（文件字节 SHA-256 前 12 位）与 `rulebook_version`。
-- 代码改动（加载器／策略／工具／profile）走既有纪律：一个版本号写 `pyproject.toml:7`、`src/tianji_power_mcp/__init__.py:6`、`dsh-bundles/tianji-power/package.json:3` 三处 + git tag + CHANGELOG；格式化成稿改动另升 `format_version` + 重做金样本。
+- 代码改动（加载器／策略／工具／profile）走既有纪律：一个版本号写 `pyproject.toml:7`、`src/tianji_power_mcp/__init__.py:8`、`dsh-bundles/tianji-power/package.json:3` 三处 + git tag + CHANGELOG；格式化成稿改动另升 `format_version` + 重做金样本。
 - 规则替换流程见 9.1；每次规则替换在 `rules/shanxi/CHANGELOG.md` 记一条，可用 6.3 的 diff 生成变化摘要。
 - 发布沿用运行目录 `promote.sh`（默认不杀进程，宿主重连自然换新版本，`HANDOFF.md:113`）。
 
@@ -603,12 +604,14 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 
 ### 8.1 版本计划表（全部以离线测试为主，真实验收合计 ≤3 次）
 
-| 版本 | 内容（本设计计划） | 验收口径 | 额度预算 |
-|---|---|---|---|
-| **0.6.0** 地基 | `rulebook.py` 加载/校验/diff；`rules/shanxi/rulebook.source.yaml` + 构建转写出的 `rulebook.json`（全占位）；`get_rulebook`；15min 端到端贯通（`power.py`/`pv.py`/`theoretical_power`，修 `daylight_hours` 口径）；缓存快照保留改造 | 离线测试 92 → ≥115；`get_rulebook` 金样本；1h vs 15min 电量一致性（≤0.1 MWh）；fail-fast 覆盖 5.3 全部 20 条；**同步 `__init__.py:1-4`、`server.py:1-4`、README 的定位文案为新口径（保留"不声称功率预测精度"红线）** | 0～1 次（可选一次真实 15min 取数核对口径） |
-| **0.7.0** 策略 | `strategy.py`：条件化 P10/P50/P90、考核带、敞口、判据引用（**首版仍为气象条件化经验近似**）；`render_report` 新 profile `day_ahead_trading_brief`（format_version=1）+ 金样本 | 离线 fixture 全链路；金样本 `render_day_ahead_trading_brief.golden.md`；校验 P10≤P50≤P90、判据引用完整、占位标注可见、经验近似口径可见 | 0～1 次 |
-| **0.8.0** 信号 | `forecast_revision`（零额度）；`trading_snapshot`（96 点时段聚合、负价/深谷、晚高峰爬坡）；`scripts/backtest.py` + `backtest_cases.json`（默认离线档）；**`get_history`（按官方文档规格实现；历史白名单按控制台已确认的 9 要素初始化；真实调用需按次授权）** | 两期起报 fixture 的 Δ 数值与缺快照分支；回测默认档离线零联网；`get_history` fixture 校验 `baseTime` 格式／`tz=8`／坐标范围／20 要素上限／链接数=日期×时次／**9 要素白名单映射（hist_sub_id，不发清单外要素）；hist_sub_id2 白名单见 3.5 对照表**／`limit`／缓存命中；碎云/覆冰代理回测按订阅路由（hist_sub_id 走 `ssrd` 代理；hist_sub_id2 ≤10 天窗口走真实 `cldt` 与组合代理，`prei` 按固态降水口径使用）；**粒度验收＝小时口径对账 + 96 点参考对比（插值重建标注）**；可选真实回测档落盘复用演练（默认不耗额度）；金样本锁定 | 0～1 次（常规预报核对）；**历史取数按链接次数计费（试用版 1000 次），真实回测单列为需用户按次授权** |
-| **0.9.0** 收口 | `rulebook.diff()` 政策漂移摘要；`derive.py` 的 HDD/CDD/体感温度；规则替换流程演练；将"基于历史预报−实测误差统计的分位数升级"列入后续规划（2.3，不在本版实现） | 全量离线测试 + 全部金样本通过；diff 摘要金样本；文档与三处版本号一致；升级路径在文档中明示且未声称已实现 | ≤1 次；**四阶段常规真实请求合计 ≤3 次** |
+| 版本 | 内容（本设计计划） | 验收口径 | 额度预算 | 状态 |
+|---|---|---|---|---|
+| **0.6.0** 地基 | `rulebook.py` 加载/校验/diff；`rules/shanxi/rulebook.source.yaml` + 构建转写出的 `rulebook.json`（全占位）；`get_rulebook`；15min 端到端贯通（`power.py`/`pv.py`/`theoretical_power`，修 `daylight_hours` 口径）；缓存快照保留改造 | 离线测试 92 → ≥115；`get_rulebook` 金样本；1h vs 15min 电量一致性（≤0.1 MWh）；fail-fast 覆盖 5.3 全部 20 条；**同步 `__init__.py:1-4`、`server.py:1-4`、README 的定位文案为新口径（保留"不声称功率预测精度"红线）** | 0～1 次（可选一次真实 15min 取数核对口径） | ✅ 已完成 |
+| **0.6.1~0.6.3** 补丁 | 规则随包分发与双副本一致性；bundle 包名去 scope；`get_capability.limits.t_res_allowed` 只报 `["1h"]`（15min 未授权） | 见 [CHANGELOG.md](../CHANGELOG.md)；既有 8 个工具签名与金样本不变 | — | ✅ 已完成 |
+| **0.7.0** 策略 | `strategy.py`：条件化 P10/P50/P90、考核带、敞口、判据引用（**首版仍为气象条件化经验近似**）；`render_report` 新 profile `day_ahead_trading_brief`（format_version=1）+ 金样本 | 离线 fixture 全链路；金样本 `render_day_ahead_trading_brief.golden.md`；校验 P10≤P50≤P90、判据引用完整、占位标注可见、经验近似口径可见 | 0～1 次 | ✅ 已完成（含前置决议 step_hold 重采样） |
+| **0.7.1** 格式 | `day_ahead_trading_brief` format_version 1→2：时段表标注各档时间范围、敞口三档并列 p10/p50/p90 | 金样本重生成；离线测试 216 → 222 项，unittest 全绿；`three_day_outlook` 与既有工具不动 | — | ✅ 已完成（时段标注 + 敞口三档并列，format_version 2） |
+| **0.8.0** 信号 | `forecast_revision`（零额度）；`trading_snapshot`（96 点时段聚合、负价/深谷、晚高峰爬坡）；`scripts/backtest.py` + `backtest_cases.json`（默认离线档）；**`get_history`（按官方文档规格实现；历史白名单按控制台已确认的 9 要素初始化；真实调用需按次授权）** | 两期起报 fixture 的 Δ 数值与缺快照分支；回测默认档离线零联网；`get_history` fixture 校验 `baseTime` 格式／`tz=8`／坐标范围／20 要素上限／链接数=日期×时次／**9 要素白名单映射（hist_sub_id，不发清单外要素）；hist_sub_id2 白名单见 3.5 对照表**／`limit`／缓存命中；碎云/覆冰代理回测按订阅路由（hist_sub_id 走 `ssrd` 代理；hist_sub_id2 ≤10 天窗口走真实 `cldt` 与组合代理，`prei` 按固态降水口径使用）；**粒度验收＝小时口径对账 + 96 点参考对比（插值重建标注）**；可选真实回测档落盘复用演练（默认不耗额度）；金样本锁定 | 0～1 次（常规预报核对）；**历史取数按链接次数计费（试用版 1000 次），真实回测单列为需用户按次授权** | 未开始 |
+| **0.9.0** 收口 | `rulebook.diff()` 政策漂移摘要；`derive.py` 的 HDD/CDD/体感温度；规则替换流程演练；将"基于历史预报−实测误差统计的分位数升级"列入后续规划（2.3，不在本版实现） | 全量离线测试 + 全部金样本通过；diff 摘要金样本；文档与三处版本号一致；升级路径在文档中明示且未声称已实现 | ≤1 次；**四阶段常规真实请求合计 ≤3 次** | 未开始 |
 
 **`get_history` 排期（0.8.0）与理由：** ①其历史缓存键／长期落盘与 0.6.0 已完成的快照归档同属 `client.py` 状态层改造，连续施工成本低；②6.2 的可选真实历史回测档与 0.8.0 的 backtest harness 同版集成，避免跨版本返工；③0.9.0 留给政策漂移与收口。**官方规格与控制台 9 要素授权清单均已核对（3.5/9.5），历史专用白名单不再是硬阻塞项：按 9 要素初始化并保留 `20003` 动态剔除兜底；覆冰按组合代理回测、仅 hist_sub_id2 路径可行（9.1）。仅 9.5 列出的待确认项共 6 项（timeStart/End 格式、hist_sub_id2 计费口径等；分辨率/key 共用性/fcst_hours 语义均已实测确认，15min 对两订阅均排除）待确认，确认前只做 fixture 与占位映射。**
 
