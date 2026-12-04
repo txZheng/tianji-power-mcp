@@ -467,7 +467,7 @@ class ExistingToolGuardTest(unittest.TestCase):
             list(inspect.signature(srv.get_history).parameters),
             [
                 "location", "start_date", "end_date", "init_hours", "t_res",
-                "fields", "limit", "subscription",
+                "fields", "limit", "subscription", "time_start", "time_end",
             ],
         )
 
