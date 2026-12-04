@@ -6,6 +6,21 @@
 
 ## [未发布]
 
+## [0.6.1] - 2026-12-04
+
+### 修复
+
+- 规则文件随包分发，修复非 editable 安装（运行环境 venv）下 `get_rulebook` 因 `parents[2]` 定位落空而报「rulebook 文件不存在」的部署缺口：`scripts/rulebook_to_json.py` 同一次转写同时生成仓库内 `rules/shanxi/rulebook.json`（CI 校验锚点）与包内 `src/tianji_power_mcp/rules/shanxi/rulebook.json`（随包分发，供运行环境加载）两处字节一致的副本
+
+### 变更
+
+- `pyproject.toml` 的 package-data 增列 `rules/shanxi/*.json`，运行时依赖仍只有 `mcp>=2.0`；`rulebook.py` 默认路径改为优先包内、缺失回退仓库根（源码/CI/测试兼容），`content_hash` 基于文件字节、两处一致故不漂移；CI 一致性校验扩展为两处 JSON 均校验（`--check` + `git diff`），防止双副本漂移
+- 三处版本号 0.6.0 → 0.6.1（`pyproject.toml`、`__init__.py`、bundle `package.json`）
+
+### 测试
+
+- 离线测试 153 → 160 项（新增包内默认路径与模拟非 editable 安装加载、双副本字节一致/hash 稳定、仓库根回退与优先包内共 7 项）；现有 8 个工具签名、`three_day_outlook` 金样本与 `render.py` 的 `format_version` 均不动
+
 ## [0.6.0] - 2026-12-04
 
 ### 新增

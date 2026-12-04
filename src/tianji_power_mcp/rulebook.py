@@ -1,6 +1,7 @@
 """L2 规则层：rulebook 加载、20 条 fail-fast 校验、生效期检查与 diff。
 
-运行时只用标准库 json / dataclasses，只读 rules/shanxi/rulebook.json；
+运行时只用标准库 json / dataclasses，只读 rulebook.json：优先包内
+rules/shanxi/rulebook.json（随包分发），缺失时回退仓库根同名文件（源码/CI 兼容）；
 不解析 YAML（设计 §4.4，YAML 的构建期转写见 scripts/rulebook_to_json.py）。
 任何校验失败 fail-fast 抛 RulebookError，绝不静默降级到内置占位值。
 """
@@ -19,8 +20,24 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 SUPPORTED_MARKETS = ("shanxi",)
 NOTES_SUFFIX = "__source_notes"
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_PATH = REPO_ROOT / "rules" / "shanxi" / "rulebook.json"
+_MARKET_RULES = Path("rules") / "shanxi" / "rulebook.json"
+_PACKAGE_DIR = Path(__file__).resolve().parent
+
+
+def resolve_default_path(package_dir: Path) -> Path:
+    """默认规则路径：优先包内副本（随包分发），否则回退仓库根（源码/CI/测试兼容）。
+
+    两处 JSON 由 scripts/rulebook_to_json.py 同一次转写写出、字节一致，
+    因此切换加载位置不会改变 content_hash（基于文件原始字节）。
+    """
+    package_copy = package_dir / _MARKET_RULES
+    if package_copy.is_file():
+        return package_copy
+    return package_dir.parents[1] / _MARKET_RULES
+
+
+REPO_ROOT = _PACKAGE_DIR.parents[1]
+DEFAULT_PATH = resolve_default_path(_PACKAGE_DIR)
 MARKER = "占位待核对"
 
 _MISSING = object()

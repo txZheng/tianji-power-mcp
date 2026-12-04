@@ -22,9 +22,10 @@ jobs:
         run: pip install -e .
       - name: 安装构建期依赖（仅 YAML→JSON 转写，不入运行时依赖）
         run: pip install pyyaml
-      - name: 校验 YAML 转写结果与仓库内 rulebook.json 一致
+      - name: 校验 YAML 转写结果与仓库内/包内两处 rulebook.json 一致
         run: |
+          python scripts/rulebook_to_json.py --check
           python scripts/rulebook_to_json.py
-          git diff --exit-code rules/
+          git diff --exit-code -- rules/ src/tianji_power_mcp/rules/
       - name: 离线测试（不联网、零额度）
         run: python -m unittest discover -s tests -t . -v

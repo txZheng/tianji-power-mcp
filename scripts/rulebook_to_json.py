@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """构建期工具：把 rules/shanxi/rulebook.source.yaml 转写为 rulebook.json。
 
+两处输出（同一次转写、字节一致）：仓库内 rules/shanxi/rulebook.json（CI 校验锚点）
+与包内 src/tianji_power_mcp/rules/shanxi/rulebook.json（随包分发，供运行环境加载）。
+
 设计口径（TRADING_DESIGN.md §4.4）：仓库人工维护 YAML，构建时转 JSON，
 运行时 rulebook.py 只读 JSON、不解析 YAML。本脚本是构建/CI 工具，PyYAML
 仅在构建/CI 环境安装，不写入 [project].dependencies。
@@ -32,6 +35,9 @@ except ImportError as exc:  # pragma: no cover - 构建期依赖缺失的提示�
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE = ROOT / "rules" / "shanxi" / "rulebook.source.yaml"
 DEFAULT_OUTPUT = ROOT / "rules" / "shanxi" / "rulebook.json"
+# 包内副本：随 wheel/sdist 分发，供非 editable 安装后的运行环境加载；
+# 与仓库内 JSON 由同一份 YAML 同一次转写写出，保证字节一致（content_hash 不漂移）。
+PKG_OUTPUT = ROOT / "src" / "tianji_power_mcp" / "rules" / "shanxi" / "rulebook.json"
 MARKER = "占位待核对"
 NOTES_SUFFIX = "__source_notes"
 
@@ -100,19 +106,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--package-output", type=Path, default=PKG_OUTPUT, help="包内分发副本的输出路径")
     parser.add_argument("--check", action="store_true", help="只比对不写盘，不一致时返回 1")
     args = parser.parse_args(argv)
 
     rendered = convert(args.source)
+    outputs = (args.output, args.package_output)
     if args.check:
-        existing = args.output.read_text(encoding="utf-8") if args.output.is_file() else ""
-        if existing != rendered:
-            print(f"不一致：{args.output} 需重新运行 rulebook_to_json.py", file=sys.stderr)
-            return 1
-        print(f"一致：{args.output}")
+        for output in outputs:
+            existing = output.read_text(encoding="utf-8") if output.is_file() else ""
+            if existing != rendered:
+                print(f"不一致：{output} 需重新运行 rulebook_to_json.py", file=sys.stderr)
+                return 1
+            print(f"一致：{output}")
         return 0
-    args.output.write_text(rendered, encoding="utf-8")
-    print(f"已生成：{args.output}")
+    for output in outputs:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(rendered, encoding="utf-8")
+        print(f"已生成：{output}")
     return 0
 
 
