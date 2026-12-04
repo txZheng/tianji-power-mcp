@@ -41,6 +41,10 @@ USAGE_STORE = RUNTIME_ROOT / ".runtime" / "usage.jsonl"
 CACHE_DIR = RUNTIME_ROOT / ".runtime" / "cache"
 # 落盘缓存的硬上限：有效条目天然不会超过一个起报周期（12 小时），24 小时只是兜底
 DISK_CACHE_MAX_AGE_SECONDS = 86400.0
+# 起报快照（0.6.0 / 设计 4.2）：主缓存翻页覆盖前归档旧条目，按起报时次命名、
+# 只读不写，供 0.8.0 的 forecast_revision 做零额度对比。与 .runtime/cache 同级。
+SNAPSHOT_DIR = RUNTIME_ROOT / ".runtime" / "snapshots"
+SNAPSHOT_MAX_DEFAULT = 2
 
 MAX_HOURS = 240
 MAX_START_HOUR = 72
@@ -247,6 +251,95 @@ def _parse_run_init(value) -> datetime | None:
     return moment.astimezone(CST)
 
 
+def _snapshot_max() -> int:
+    """归档保留期数：TJW_SNAPSHOT_MAX 可在进程运行时调整，坏值回退默认 2。"""
+    try:
+        return max(1, int(os.environ.get("TJW_SNAPSHOT_MAX", str(SNAPSHOT_MAX_DEFAULT))))
+    except (TypeError, ValueError):
+        return SNAPSHOT_MAX_DEFAULT
+
+
+def _snapshot_group(key: tuple[str, str]) -> str:
+    """快照子目录：与主缓存文件名同源（<loc>_<t_res>），只是不带扩展名。"""
+    return _cache_filename(key)[: -len(".json")]
+
+
+def _snapshot_path(snapshot_dir: Path, key: tuple[str, str], run_init: str) -> Path:
+    """按起报时次命名；去掉路径分隔符，避免外部传入的 run_init 越出快照目录。"""
+    name = str(run_init).strip().replace("/", "-").replace("\\", "-")
+    return snapshot_dir / _snapshot_group(key) / f"{name}.json"
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """同目录临时文件 + os.replace：快照要么完整可见，要么完全不可见。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".tmp-{os.getpid()}-{time.time_ns()}-{path.name}"
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _prune_snapshots(group_dir: Path, keep: int) -> None:
+    """按起报时刻排序，只留最近 keep 期；读不出来的文件名按字典序排（排前面先淘汰）。"""
+    files = [path for path in group_dir.glob("*.json") if path.is_file()]
+
+    def sort_key(path: Path):
+        moment = _parse_run_init(path.stem)
+        if moment is None:
+            return (1, 0.0, path.name)
+        return (0, moment.timestamp(), path.name)
+
+    for old in sorted(files, key=sort_key)[:-keep]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def _read_snapshot(
+    location: str, t_res: str, run_init: str, snapshot_dir: Path | None = None
+) -> dict | None:
+    """只读归档快照：不联网、不改文件；缺失/损坏/过期/起报不符一律 None。"""
+    if not run_init:
+        return None
+    try:
+        lon, lat = parse_location(location)
+        t_res = normalize_t_res(t_res)
+    except TianjiError:
+        return None
+    key = (f"{lon:.4f},{lat:.4f}", t_res)
+    path = _snapshot_path(Path(snapshot_dir) if snapshot_dir else SNAPSHOT_DIR, key, run_init)
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list):
+        return None
+    if _parse_run_init(payload.get("run_time_init")) != _parse_run_init(run_init):
+        return None
+    saved_at = payload.get("saved_at")
+    if not isinstance(saved_at, (int, float)) or time.time() - float(saved_at) > DISK_CACHE_MAX_AGE_SECONDS:
+        return None
+    return payload
+
+
+def load_snapshot(
+    location: str, t_res: str, run_init: str, *, snapshot_dir: Path | None = None
+) -> dict | None:
+    """0.8.0 消费入口：取本地上一期起报快照（零网络、零额度），不可用返回 None。"""
+    if os.environ.get("TJW_DISK_CACHE", "1") == "0":
+        return None
+    return _read_snapshot(location, t_res, run_init, snapshot_dir)
+
+
 class TianjiClient:
     def __init__(
         self,
@@ -254,6 +347,7 @@ class TianjiClient:
         denied_store: Path | None = None,
         usage_store: Path | None = None,
         cache_store: Path | None = None,
+        snapshot_store: Path | None = None,
         now_fn=None,
     ):
         self.settings = settings or load_settings()
@@ -263,6 +357,7 @@ class TianjiClient:
         self.denied_store = Path(denied_store) if denied_store else DENIED_STORE
         self.usage_store = Path(usage_store) if usage_store else USAGE_STORE
         self.cache_dir = Path(cache_store) if cache_store else CACHE_DIR
+        self.snapshot_dir = Path(snapshot_store) if snapshot_store else SNAPSHOT_DIR
         self.dynamic_denied: dict[str, str] = self._load_denied()
 
     # ---------- 额度与黑名单 ----------
@@ -333,6 +428,31 @@ class TianjiClient:
 
     # ---------- 落盘缓存 ----------
 
+    def _archive_previous(self, key: tuple[str, str], path: Path, new_init: str | None) -> None:
+        """主缓存翻页前归档旧条目；归档只读旧文件，不改主缓存的失效策略。"""
+        if not new_init or not path.is_file():
+            return
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            return
+        if not isinstance(old, dict):
+            return
+        old_init = old.get("run_time_init")
+        if not old_init or _parse_run_init(old_init) == _parse_run_init(new_init):
+            return  # 同一起报（或无法判定），不产生归档
+        target = _snapshot_path(self.snapshot_dir, key, old_init)
+        if target.exists():
+            _prune_snapshots(target.parent, _snapshot_max())  # 已归档的同起报不再覆盖
+            return
+        payload = dict(old)
+        payload["archived_at"] = time.time()
+        try:
+            _atomic_write_text(target, json.dumps(payload, ensure_ascii=False))
+            _prune_snapshots(target.parent, _snapshot_max())
+        except (OSError, TypeError, ValueError):
+            pass  # 归档失败不影响主流程
+
     def _save_disk(self, key: tuple[str, str], series: Series) -> None:
         """整段取数结果原子写盘，供之后的进程直接复用；失败不影响主流程。"""
         if not self.settings.disk_cache:
@@ -350,11 +470,18 @@ class TianjiClient:
                 "rows": series.rows,
             }
             path = self.cache_dir / _cache_filename(key)
+            self._archive_previous(key, path, series.time_init)  # 先归档旧期，再覆盖主缓存
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, path)
         except OSError:
             pass
+
+    def load_snapshot(self, location: str, t_res: str, run_init: str) -> dict | None:
+        """实例版只读入口：沿用本客户端的 RUNTIME_ROOT 锚点与 TJW_DISK_CACHE 开关。"""
+        if not self.settings.disk_cache:
+            return None
+        return _read_snapshot(location, t_res, run_init, self.snapshot_dir)
 
     def _load_disk(self, key: tuple[str, str], init_est: datetime) -> Series | None:
         """读盘上的有效条目：起报一致（未翻页）且未超硬上限才可用。"""

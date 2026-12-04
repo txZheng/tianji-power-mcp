@@ -491,6 +491,7 @@ class ServerRegistrationTest(unittest.TestCase):
         self.assertLessEqual(
             {
                 "get_capability",
+                "get_rulebook",
                 "power_weather_hint",
                 "wind_solar_snapshot",
                 "theoretical_power",

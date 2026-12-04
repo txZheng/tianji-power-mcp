@@ -1,6 +1,8 @@
 """MCP 服务入口：天机气象 · 电力提示。
 
-所有工具都只做"基于天气数据的提示"；唯一的数值模型是演示用的理论出力。
+点位级电力气象提示、要素取数与风电/光伏理论出力演示，并面向山西电力现货
+提供盘前决策支持（规则占位版）。理论出力为演示模型，非功率预测，不声称预测精度；
+占位规则不可用于正式申报。所有工具都只做"基于天气数据的提示"。
 """
 
 from __future__ import annotations
@@ -10,13 +12,22 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import __version__, daily, derive, elements, hints, power, pv, render
+from . import __version__, daily, derive, elements, hints, power, pv, render, rulebook
 from .client import TianjiClient, TianjiError
 from .config import load_settings
 from .window import Window, parse_period, rolling_window
 
 SOURCE = "数据来源：中科天机气象 API"
 DISCLAIMER = "参考提示，非正式气象预报；不构成生产指令"
+
+# 规则工具的可注入点：默认只读仓库内 rules/shanxi/rulebook.json；离线测试注入 fixture。
+RULEBOOK_PATH: str | None = None
+RULEBOOK_TODAY: str | None = None
+ZERO_QUOTA_API = {"calls_used": 0, "calls_total": 0, "cache_hit": False, "mode": "local_rulebook"}
+_PLACEHOLDER_GAP = "规则为占位，待核对"
+_PLACEHOLDER_DISCLAIMER = (
+    "占位规则，不可用于正式申报；理论出力为演示模型，非功率预测，不声称预测精度"
+)
 
 INSTRUCTIONS = (
     "面向电力行业的天气提示工具，提供大风、覆冰、低温、高温、强降水、云遮挡等提示，"
@@ -78,12 +89,19 @@ def _require_rows(series, window: Window) -> dict | None:
     )
 
 
-def _envelope(payload: dict, series, extra: dict[str, Any] | None = None) -> dict:
+def _envelope(
+    payload: dict,
+    series,
+    extra: dict[str, Any] | None = None,
+    *,
+    api: dict[str, Any] | None = None,
+) -> dict:
+    """成功响应统一封装；api 可显式传入（本地零额度工具不触发凭据加载与取数）。"""
     body = {
         "ok": True,
         "source": SOURCE,
         "disclaimer": DISCLAIMER,
-        "api": series.meta(_client()),
+        "api": api if api is not None else series.meta(_client()),
     }
     if extra:
         body.update(extra)
@@ -115,6 +133,67 @@ def get_capability() -> dict:
         }
     )
     return body
+
+
+def _collect_source_notes(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """把散落在各字段的 <field>__source_notes 收成「字段路径 → source 标注」。"""
+    suffix = rulebook.NOTES_SUFFIX
+    notes: dict[str, Any] = {}
+    for key, value in data.items():
+        if key.endswith(suffix):
+            notes[prefix + key[: -len(suffix)]] = value
+        elif isinstance(value, dict):
+            notes.update(_collect_source_notes(value, f"{prefix}{key}."))
+    if not prefix and "source_notes" in data:
+        notes["(root)"] = data["source_notes"]
+    return notes
+
+
+@server.tool(
+    description="查看当前生效的规则版本、96 点时段表、申报与考核参数及 source 标注。占位规则，不可用于正式申报。零额度。"
+)
+def get_rulebook(market: str = "shanxi") -> dict:
+    """只读本地 rulebook.json：零额度、不创建客户端、不发任何请求。"""
+    try:
+        rb = rulebook.load(market, path=RULEBOOK_PATH, today=RULEBOOK_TODAY)
+    except (rulebook.RulebookError, OSError, TypeError, ValueError) as exc:
+        result = _error(exc)
+        result.update(
+            {
+                "source": "本地规则文件（占位待核对）",
+                "hint": "零额度只读本地规则文件；确认 market 与规则文件字段后重试。",
+                "market": market,
+                "supported_markets": list(rulebook.SUPPORTED_MARKETS),
+                "load_errors": [str(exc)],
+                "rulebook_gaps": [_PLACEHOLDER_GAP, "规则加载失败"],
+            }
+        )
+        return result
+
+    data = rb.data
+    gaps = [_PLACEHOLDER_GAP] if data.get("status") == "placeholder" else []
+    gaps.extend(rb.rulebook_gaps)
+    return _envelope(
+        rb.to_dict(),
+        None,
+        api=dict(ZERO_QUOTA_API),
+        extra={
+            "source": data.get("source") or SOURCE,
+            "disclaimer": data.get("disclaimer") or _PLACEHOLDER_DISCLAIMER,
+            "rulebook_version": rb.rulebook_version,
+            "content_hash": rb.content_hash,
+            "effective_date": rb.effective_date,
+            "status": data.get("status"),
+            "time_segments": data.get("time_segments", {}),
+            "declaration": data.get("declaration", {}),
+            "deviation": data.get("deviation", {}),
+            "station": data.get("station", {}),
+            "uncertainty": data.get("uncertainty", {}),
+            "source_notes": _collect_source_notes(data),
+            "rulebook_gaps": gaps,
+            "load_errors": [],
+        },
+    )
 
 
 @server.tool(
@@ -193,6 +272,7 @@ def wind_solar_snapshot(location: str, period: str = "", hours: int = 24, t_res:
         "kind=wind 按功率曲线把风速映射为出力，"
         "切入/额定/切出、轮毂高度、容量、自定义 curve 均可指定；"
         "kind=pv 按辐照度×性能比×温度修正算光伏出力，pr/tilt_gain 可指定。"
+        "t_res=15min 时按 15 分钟分辨率取数，能量按每行 0.25 小时累计（默认 1h）。"
     )
 )
 def theoretical_power(
@@ -208,15 +288,17 @@ def theoretical_power(
     curve: list[list[float]] | None = None,
     pr: float = 0.82,
     tilt_gain: float = 1.0,
+    t_res: str = "1h",
 ) -> dict:
     kind = (kind or "wind").strip().lower()
     if kind not in ("wind", "pv"):
         return _error(ValueError(f"kind 只能是 wind 或 pv，收到 {kind!r}"))
+    step_hours = 0.25 if str(t_res).strip().lower() == "15min" else 1.0
     try:
         if kind == "wind":
-            power.check_params(cut_in, rated, cut_out, hub_height, capacity_mw)
+            power.check_params(cut_in, rated, cut_out, hub_height, capacity_mw, step_hours=step_hours)
             window = _window_for(period, hours)
-            series = _client().series_for_window(location, window).project(["ws10m", "ws100m", "t2m"])
+            series = _client().series_for_window(location, window, t_res).project(["ws10m", "ws100m", "t2m"])
             result = power.simulate(
                 series.rows,
                 hub_height=hub_height,
@@ -225,16 +307,18 @@ def theoretical_power(
                 cut_out=cut_out,
                 capacity_mw=capacity_mw,
                 curve=curve,
+                step_hours=step_hours,
             )
         else:
-            pv.check_params(capacity_mw, pr, -0.004, tilt_gain)
+            pv.check_params(capacity_mw, pr, -0.004, tilt_gain, step_hours=step_hours)
             window = _window_for(period, hours)
-            series = _client().series_for_window(location, window).project(["ssrd", "t2m"])
+            series = _client().series_for_window(location, window, t_res).project(["ssrd", "t2m"])
             result = pv.simulate(
                 series.rows,
                 capacity_mw=capacity_mw,
                 pr=pr,
                 tilt_gain=tilt_gain,
+                step_hours=step_hours,
             )
     except (ValueError, TianjiError) as exc:
         return _error(exc)

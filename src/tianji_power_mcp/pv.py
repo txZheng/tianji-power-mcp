@@ -50,6 +50,17 @@ def pu_from_ghi(
     return float(min(max(pu, 0.0), 1.0))
 
 
+def _validated_step(step_hours: float) -> float:
+    """只接受 1h / 15min 两种步长，避免"行数冒充小时数"。"""
+    try:
+        step = float(step_hours)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"step_hours 只能是 0.25 或 1.0，收到 {step_hours!r}") from exc
+    if step not in (0.25, 1.0):
+        raise ValueError(f"step_hours 只能是 0.25 或 1.0，收到 {step_hours!r}")
+    return step
+
+
 def simulate(
     rows: list[dict],
     *,
@@ -58,20 +69,22 @@ def simulate(
     gamma: float = DEFAULT_PARAMS["gamma"],
     noct: float = DEFAULT_PARAMS["noct"],
     tilt_gain: float = DEFAULT_PARAMS["tilt_gain"],
+    step_hours: float = 1.0,
 ) -> dict:
-    """逐小时理论出力 + 窗口汇总。"""
+    """逐行理论出力 + 窗口汇总；`step_hours` 是每行代表的小时数（1h / 15min）。"""
+    step = _validated_step(step_hours)
     detail: list[dict] = []
     total_mwh = 0.0
-    daylight_hours = 0
+    daylight_hours = 0.0
     peak_mw = 0.0
     for row in rows:
         ghi = row.get("ssrd")
         t_air = row.get("t2m")
         pu = pu_from_ghi(ghi, t_air, pr=pr, gamma=gamma, noct=noct, tilt_gain=tilt_gain)
         mw = pu * capacity_mw
-        total_mwh += mw  # 1 小时步长，MW × 1h = MWh
+        total_mwh += mw * step  # MW × 步长(h) = MWh
         if ghi is not None and float(ghi) > 0:
-            daylight_hours += 1
+            daylight_hours += step
         peak_mw = max(peak_mw, mw)
         detail.append(
             {
@@ -84,6 +97,7 @@ def simulate(
         )
 
     n = len(detail)
+    hours = n * step
     daylight_mean = total_mwh / daylight_hours if daylight_hours else 0.0
     return {
         "params": {
@@ -95,12 +109,12 @@ def simulate(
             "irradiance_source": "ssrd（水平面总辐照）",
         },
         "summary": {
-            "hours": n,
-            "daylight_hours": daylight_hours,
+            "hours": round(hours, 2),
+            "daylight_hours": round(daylight_hours, 2),
             "energy_mwh": round(total_mwh, 2),
-            "mean_mw": round(total_mwh / n, 3) if n else 0.0,
+            "mean_mw": round(total_mwh / hours, 3) if hours else 0.0,
             "mean_mw_daylight": round(daylight_mean, 3),
-            "capacity_factor": round(total_mwh / (capacity_mw * n), 4) if n and capacity_mw else None,
+            "capacity_factor": round(total_mwh / (capacity_mw * hours), 4) if hours and capacity_mw else None,
             "equivalent_full_load_hours": round(total_mwh / capacity_mw, 1) if capacity_mw else None,
             "peak_mw": round(peak_mw, 3),
         },
@@ -112,7 +126,14 @@ def simulate(
     }
 
 
-def check_params(capacity_mw: float, pr: float, gamma: float, tilt_gain: float) -> None:
+def check_params(
+    capacity_mw: float,
+    pr: float,
+    gamma: float,
+    tilt_gain: float,
+    step_hours: float = 1.0,
+) -> None:
+    _validated_step(step_hours)
     if capacity_mw <= 0:
         raise ValueError(f"capacity_mw 必须为正，收到 {capacity_mw}")
     if not (0.3 <= pr <= 1.0):

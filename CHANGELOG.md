@@ -6,6 +6,29 @@
 
 ## [未发布]
 
+## [0.6.0] - 2026-12-04
+
+### 新增
+
+- `rulebook.py`：L2 规则层引擎——加载仅支持 `shanxi`、只读本地 JSON；按设计 §5.3 的 20 条规则 fail-fast 校验（错误带 `field=<路径>`）；`check_effective(today)` 可注入日期、`diff(old,new)` 字段级变化、`content_hash`（SHA-256 前 12 位）、`to_dict()` 溯源
+- `rules/shanxi/rulebook.source.yaml`（仓库内维护）+ 构建期转写脚本 `scripts/rulebook_to_json.py`（支持 `--check`）+ 生成的 `rules/shanxi/rulebook.json`（全部占位）与 `rules/shanxi/CHANGELOG.md`
+- 新工具 `get_rulebook`：查看当前生效规则版本、内容哈希、96 点时段表、申报与考核参数及逐字段 source 标注；非 `shanxi` 返回错误并列出支持清单；加载失败 `ok:false` 且 error 含字段路径；**只读本地文件、零额度、不发请求**；金样本 `tests/fixtures/get_rulebook_shanxi.golden.json` 锁定字段顺序与占位标注
+- 缓存保留上一期起报快照：按起报翻页归档，默认 N=2（`TJW_SNAPSHOT_MAX` 可配），为后续零额度预期差信号留数据（0.8.0）
+
+### 变更
+
+- 15min 分辨率端到端贯通：`power.py` / `pv.py` 统一 `step_hours`，能量按每行 0.25 小时累计；`theoretical_power` 暴露 `t_res="1h" | "15min"` 并透传
+- 定位文案同步：`__init__.py:1-4`、`server.py:1-4`、README 改为「点位级电力气象提示、要素取数与风电/光伏理论出力演示 + 面向山西电力现货的盘前决策支持（规则占位版）」；红线不变——理论出力为演示模型，非功率预测，不声称预测精度，占位规则不可用于正式申报
+- 版本号三处同升 0.5.3 → 0.6.0（`pyproject.toml`、`__init__.py`、bundle `package.json`），成稿 `format_version` 与 `three_day_outlook` 金样本不动，现有 7 个工具对外签名不变
+
+### 修复
+
+- `daylight_hours` 口径 bug：`pv.py` / `daily.py` 在 15min 与逐日电量换算中按实际步长累计，不再把每行当 1 小时
+
+### 测试
+
+- 离线测试 92 → 153 项（新增 15min 贯通 10 项、快照 13 项、rulebook 引擎 27 项、`get_rulebook` 11 项）；金样本锁定 `get_rulebook` 输出；全部离线、零真实请求
+
 ## [0.5.3] - 2026-12-03
 
 ### 变更

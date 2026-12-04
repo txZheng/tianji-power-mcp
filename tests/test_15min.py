@@ -1,0 +1,238 @@
+"""15min 步长端到端口径测试：全程离线，用 sample.json 本地重采样，不发任何请求。"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from tianji_power_mcp import power, pv
+from tianji_power_mcp.client import Coverage, Series, iso, normalize_t_res
+
+FIXTURE = Path(__file__).parent / "fixtures" / "sample.json"
+
+
+def load_rows() -> list[dict]:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))["rows"]
+
+
+def resample_hold(rows: list[dict], factor: int = 4) -> list[dict]:
+    """阶跃保持：每条 1h 行复制成 4 条 15min 行（瞬时值不变）。
+
+    不用线性插值来验收 daylight 口径：日出/日落边界会把 0 与正值之间插出
+    额外的有光行（本样本线性插值得 11.75h，而 1h 口径是 11.0h），且风速
+    立方映射非线性——末行自配对的线性插值风电 Δ0.175 / 光伏 Δ0.22 MWh，
+    均超 0.1 的验收阈值。阶跃保持只检验「累计口径」本身，真实 15min 预报值
+    由 API 独立给出，不在此处模拟。
+    """
+    out: list[dict] = []
+    for row in rows:
+        start = datetime.fromisoformat(row["time"])
+        for k in range(factor):
+            sub = dict(row)
+            sub["time"] = (start + timedelta(minutes=15 * k)).isoformat(timespec="minutes")
+            out.append(sub)
+    return out
+
+
+def resample_linear(rows: list[dict], factor: int = 4) -> list[dict]:
+    """线性插值重采样：末行按日循环接到首行，只用于电量误差验收。"""
+    out: list[dict] = []
+    for i in range(len(rows)):
+        a = rows[i]
+        b = rows[(i + 1) % len(rows)]
+        start = datetime.fromisoformat(a["time"])
+        numeric = {
+            name: value
+            for name, value in a.items()
+            if name != "time" and isinstance(value, (int, float))
+        }
+        for k in range(factor):
+            frac = k / factor
+            sub: dict = {"time": (start + timedelta(minutes=15 * k)).isoformat(timespec="minutes")}
+            for name, value in numeric.items():
+                end = b.get(name, value)
+                sub[name] = value + (end - value) * frac
+            out.append(sub)
+    return out
+
+
+def wind_energy_mwh(out: dict, step_hours: float) -> float:
+    """风电 summary 未单列 energy_mwh，用 series 的瞬时 MW × 步长还原。"""
+    return sum(item["mw"] for item in out["series"]) * step_hours
+
+
+class StepHoursValidationTest(unittest.TestCase):
+    def test_valid_steps_accepted(self):
+        power.check_params(3.0, 12.0, 25.0, 100.0, 5.0)
+        pv.check_params(5.0, 0.82, -0.004, 1.0)
+        power.check_params(3.0, 12.0, 25.0, 100.0, 5.0, step_hours=0.25)
+        pv.check_params(5.0, 0.82, -0.004, 1.0, step_hours=0.25)
+
+    def test_invalid_step_rejected_everywhere(self):
+        wind_row = [{"time": "2026-11-18T09:00+08:00", "ws10m": 5.0, "ws100m": 7.0}]
+        pv_row = [{"time": "2026-11-18T09:00+08:00", "ssrd": 500.0, "t2m": 10.0}]
+        for bad in (0.5, 2.0, 0.0, -1.0, "1h", None):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    power.check_params(3.0, 12.0, 25.0, 100.0, 5.0, step_hours=bad)
+                with self.assertRaises(ValueError):
+                    pv.check_params(5.0, 0.82, -0.004, 1.0, step_hours=bad)
+                with self.assertRaises(ValueError):
+                    power.simulate(wind_row, step_hours=bad)
+                with self.assertRaises(ValueError):
+                    pv.simulate(pv_row, step_hours=bad)
+
+
+class SimulateStepTest(unittest.TestCase):
+    def test_wind_energy_1h_vs_15min(self):
+        rows = load_rows()
+        one = power.simulate(rows)
+        quarter = power.simulate(resample_hold(rows), step_hours=0.25)
+        self.assertEqual(one["summary"]["hours"], 24)
+        self.assertEqual(quarter["summary"]["hours"], 24)
+        self.assertLess(
+            abs(wind_energy_mwh(one, 1.0) - wind_energy_mwh(quarter, 0.25)),
+            0.1,
+        )
+        self.assertAlmostEqual(one["summary"]["mean_mw"], quarter["summary"]["mean_mw"], places=3)
+        self.assertAlmostEqual(
+            one["summary"]["equivalent_full_load_hours"],
+            quarter["summary"]["equivalent_full_load_hours"],
+            places=1,
+        )
+
+    def test_pv_energy_daylight_1h_vs_15min(self):
+        rows = load_rows()
+        one = pv.simulate(rows)
+        quarter = pv.simulate(resample_hold(rows), step_hours=0.25)
+        self.assertEqual(quarter["summary"]["hours"], 24)
+        self.assertLess(
+            abs(one["summary"]["energy_mwh"] - quarter["summary"]["energy_mwh"]),
+            0.1,
+        )
+        self.assertEqual(one["summary"]["daylight_hours"], quarter["summary"]["daylight_hours"])
+        self.assertAlmostEqual(
+            one["summary"]["mean_mw_daylight"],
+            quarter["summary"]["mean_mw_daylight"],
+            places=3,
+        )
+
+    def test_linear_interpolation_still_within_energy_tolerance(self):
+        """brief 指定的线性插值也能通过电量验收（日循环配对实测风电 Δ0.043、光伏 Δ0.02 MWh）。
+
+        但它把 daylight_hours 从 11.0 抬到 11.75（日出边界插值），
+        末行自配对时电量误差还会涨到 0.175 / 0.22 MWh，
+        故口径一致性改用阶跃保持在上面的测试里验收。
+        """
+        rows = load_rows()
+        one_wind = wind_energy_mwh(power.simulate(rows), 1.0)
+        one_pv = pv.simulate(rows)["summary"]["energy_mwh"]
+        quarter_wind = wind_energy_mwh(power.simulate(resample_linear(rows), step_hours=0.25), 0.25)
+        quarter_pv = pv.simulate(resample_linear(rows), step_hours=0.25)["summary"]["energy_mwh"]
+        self.assertLess(abs(one_wind - quarter_wind), 0.1)
+        self.assertLess(abs(one_pv - quarter_pv), 0.1)
+
+    def test_zero_and_cutout_hours_are_hours_not_rows(self):
+        def wind_rows(ws: float) -> list[dict]:
+            return [
+                {"time": f"2026-11-18T09:{15 * k:02d}+08:00", "ws10m": ws, "ws100m": ws}
+                for k in range(4)
+            ]
+
+        low = power.simulate(wind_rows(2.0), step_hours=0.25)  # 低于切入：4 行 × 0.25h
+        high = power.simulate(wind_rows(30.0), step_hours=0.25)  # 高于切出：4 行 × 0.25h
+        self.assertEqual(low["summary"]["zero_output_hours"], 1.0)
+        self.assertEqual(low["summary"]["cut_out_hours"], 0.0)
+        self.assertEqual(high["summary"]["zero_output_hours"], 1.0)
+        self.assertEqual(high["summary"]["cut_out_hours"], 1.0)
+        self.assertEqual(high["summary"]["hours"], 1.0)
+
+
+class DailySummaryStepTest(unittest.TestCase):
+    def test_15min_daily_table_matches_1h(self):
+        from tianji_power_mcp import daily
+
+        rows = load_rows()
+        one = daily.daily_summary(rows, kind="both")
+        quarter = daily.daily_summary(resample_hold(rows), kind="both", step_hours=0.25)
+        self.assertEqual(one["days"], quarter["days"])
+        self.assertEqual(one["totals"], quarter["totals"])
+        self.assertEqual(quarter["params"]["step_hours"], 0.25)
+
+
+class TheoreticalPowerToolTest(unittest.TestCase):
+    """server 层：t_res 透传给取数，step_hours 透传给 simulate。"""
+
+    def setUp(self):
+        from tianji_power_mcp import server as srv
+
+        self.srv = srv
+        self.original_client = srv._client
+        self.seen: list[str] = []
+        source = {"1h": load_rows(), "15min": resample_hold(load_rows())}
+        outer = self
+
+        class FakeClient:
+            calls = 0
+
+            def series_for_window(self, location, window, t_res="1h"):
+                t_res = normalize_t_res(t_res)
+                outer.seen.append(t_res)
+                rows = [dict(row) for row in source[t_res]]
+                coverage = Coverage(
+                    requested_from=iso(window.start),
+                    requested_to=iso(window.end),
+                    run_time_init=rows[0]["time"],
+                    data_from=rows[0]["time"],
+                    data_to=rows[-1]["time"],
+                    complete=True,
+                    fcst_days=2,
+                )
+                return Series(
+                    rows=rows,
+                    units={name: "u" for name in rows[0] if name != "time"},
+                    fields=[name for name in rows[0] if name != "time"],
+                    time_init=rows[0]["time"],
+                    dataset_rows=len(rows),
+                    fcst_days=2,
+                    coverage=coverage,
+                )
+
+        srv._client = lambda: FakeClient()
+
+    def tearDown(self):
+        self.srv._client = self.original_client
+
+    def test_default_is_1h(self):
+        for kind in ("wind", "pv"):
+            result = self.srv.theoretical_power("112.55,37.87", hours=24, kind=kind)
+            self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(self.seen, ["1h", "1h"])
+
+    def test_15min_wind_and_pv_match_1h(self):
+        for kind in ("wind", "pv"):
+            one = self.srv.theoretical_power("112.55,37.87", hours=24, kind=kind)
+            quarter = self.srv.theoretical_power("112.55,37.87", hours=24, kind=kind, t_res="15min")
+            self.assertTrue(quarter["ok"], quarter.get("error"))
+            self.assertEqual(quarter["data"]["summary"]["hours"], 24)
+            self.assertEqual(
+                quarter["data"]["summary"]["mean_mw"],
+                one["data"]["summary"]["mean_mw"],
+            )
+            if kind == "pv":
+                self.assertEqual(
+                    quarter["data"]["summary"]["daylight_hours"],
+                    one["data"]["summary"]["daylight_hours"],
+                )
+        self.assertEqual(self.seen, ["1h", "15min", "1h", "15min"])
+
+    def test_invalid_t_res_is_rejected(self):
+        result = self.srv.theoretical_power("112.55,37.87", hours=24, t_res="3h")
+        self.assertFalse(result["ok"])
+        self.assertIn("t_res", result["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -44,6 +44,17 @@ def pu_from_curve(ws: float | None, curve: list[list[float]]) -> float:
     return max(0.0, points[-1][1])
 
 
+def _validated_step(step_hours: float) -> float:
+    """只接受 1h / 15min 两种步长，避免"行数冒充小时数"。"""
+    try:
+        step = float(step_hours)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"step_hours 只能是 0.25 或 1.0，收到 {step_hours!r}") from exc
+    if step not in (0.25, 1.0):
+        raise ValueError(f"step_hours 只能是 0.25 或 1.0，收到 {step_hours!r}")
+    return step
+
+
 def simulate(
     rows: list[dict],
     *,
@@ -53,22 +64,24 @@ def simulate(
     cut_out: float = DEFAULT_PARAMS["cut_out"],
     capacity_mw: float = DEFAULT_PARAMS["capacity_mw"],
     curve: list[list[float]] | None = None,
+    step_hours: float = 1.0,
 ) -> dict:
-    """逐小时理论出力 + 窗口汇总。"""
+    """逐行理论出力 + 窗口汇总；`step_hours` 是每行代表的小时数（1h / 15min）。"""
+    step = _validated_step(step_hours)
     from .derive import wind_at_height
 
     detail: list[dict] = []
-    total_mw = 0.0
-    zero_hours = cut_out_hours = 0
+    total_mwh = 0.0
+    zero_hours = cut_out_hours = 0.0
     for row in rows:
         hub_ws = wind_at_height(row.get("ws10m"), row.get("ws100m"), hub_height)
         pu = pu_from_curve(hub_ws, curve) if curve else pu_from_wind(hub_ws, cut_in, rated, cut_out)
         mw = pu * capacity_mw
-        total_mw += mw
+        total_mwh += mw * step
         if pu <= 0.0:
-            zero_hours += 1
+            zero_hours += step
         if hub_ws is not None and hub_ws >= cut_out:
-            cut_out_hours += 1
+            cut_out_hours += step
         detail.append(
             {
                 "time": str(row.get("time", ""))[:16],
@@ -79,8 +92,9 @@ def simulate(
         )
 
     n = len(detail)
-    mean_mw = total_mw / n if n else 0.0
-    equivalent_hours = total_mw / capacity_mw if capacity_mw else 0.0
+    hours = n * step
+    mean_mw = total_mwh / hours if hours else 0.0
+    equivalent_hours = total_mwh / capacity_mw if capacity_mw else 0.0
     return {
         "params": {
             "hub_height": hub_height,
@@ -91,12 +105,12 @@ def simulate(
             "curve_mode": "custom" if curve else "default_cubic",
         },
         "summary": {
-            "hours": n,
+            "hours": round(hours, 2),
             "mean_mw": round(mean_mw, 3),
             "capacity_factor": round(mean_mw / capacity_mw, 4) if capacity_mw else None,
             "equivalent_full_load_hours": round(equivalent_hours, 1),
-            "zero_output_hours": zero_hours,
-            "cut_out_hours": cut_out_hours,
+            "zero_output_hours": round(zero_hours, 2),
+            "cut_out_hours": round(cut_out_hours, 2),
             "max_mw": round(max((d["mw"] for d in detail), default=0.0), 3),
         },
         "series": detail,
@@ -104,7 +118,15 @@ def simulate(
     }
 
 
-def check_params(cut_in: float, rated: float, cut_out: float, hub_height: float, capacity_mw: float) -> None:
+def check_params(
+    cut_in: float,
+    rated: float,
+    cut_out: float,
+    hub_height: float,
+    capacity_mw: float,
+    step_hours: float = 1.0,
+) -> None:
+    _validated_step(step_hours)
     if not (0 <= cut_in < rated < cut_out):
         raise ValueError(f"功率曲线参数需满足 0 ≤ cut_in < rated < cut_out，收到 {cut_in}/{rated}/{cut_out}")
     if not (10 <= hub_height <= 300):

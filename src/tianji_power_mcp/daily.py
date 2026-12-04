@@ -87,7 +87,7 @@ def _wind_hours(rows, hub_height, cut_in, rated, cut_out, capacity_mw, curve, st
 
 
 def _pv_hours(rows, capacity_mw, pr, tilt_gain, step):
-    """逐时光伏出力 → (能量 MWh, 峰值 MW, 有光行数, 峰值时刻)。"""
+    """逐行光伏出力 → (能量 MWh, 峰值 MW, 有光小时数, 峰值时刻)。"""
     energy = peak = 0.0
     daylight = 0
     peak_time = None
@@ -103,7 +103,7 @@ def _pv_hours(rows, capacity_mw, pr, tilt_gain, step):
             continue
         try:
             if float(raw) > 0:
-                daylight += 1
+                daylight += step
         except (TypeError, ValueError):
             continue
     return energy, peak, daylight, peak_time
@@ -183,7 +183,7 @@ def daily_summary(
                 "max": _round(max(ssrd), 0) if ssrd else None,
                 "daylight_mean": _round(sum(lit) / len(lit), 0) if lit else None,
             },
-            "daylight_hours": len(lit) if ssrd else None,
+            "daylight_hours": round(len(lit) * step, 2) if ssrd else None,
             "tp_sum_mm": _round(sum(tp), 1) if tp else None,
             "rain_hours": round(sum(1 for value in tp if value >= 0.1) * step, 2) if tp else None,
             "pres_sum_mm": _round(sum(pres), 1) if pres else None,
@@ -245,7 +245,7 @@ def daily_summary(
             "capacity_factor": (
                 _round(pv_energy / (capacity_mw * total_hours), 4) if total_hours and capacity_mw else None
             ),
-            "daylight_hours": pv_daylight,
+            "daylight_hours": round(pv_daylight, 2),
             "peak_mw": _round(pv_peak, 3),
         }
 

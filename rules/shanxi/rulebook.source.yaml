@@ -1,0 +1,109 @@
+# ===== 文件头：元信息 =====
+format_version: 1                       # 占位待核对：rulebook 文件自身格式版本（首版定为 1）
+market: shanxi                          # 占位待核对：首版唯一支持的枚举值
+rulebook_version: "shanxi-placeholder-v1"  # 占位待核对：规则版本标识，替换规则时递增
+effective_date: "2026-12-01"           # 占位待核对：生效日期（占位，非官方发布日）
+status: placeholder                     # 占位待核对：placeholder | provisional | official
+source: "占位规则，待核对；建议渠道：山西电力交易中心平台现货实施细则/考核细则/结算细则类文件"
+source_notes:
+  - "全部字段均为占位值，禁止用于正式申报（占位待核对）"
+  - "拿到官方文本后逐字段替换并更新 status / effective_date / rulebook_version（占位待核对）"
+
+# ===== 一、分时段划分：96 点映射表（15min × 96 = 24h） =====
+time_segments:
+  resolution_minutes: 15                # 占位待核对：每段 15 分钟
+  points_per_day: 96                    # 占位待核对：24h / 15min = 96
+  segment_codes:                        # 占位待核对：五档枚举（名称与档数均待核对）
+    deep_valley: "深谷"                 # 占位待核对
+    valley: "低谷"                      # 占位待核对
+    flat: "平段"                        # 占位待核对
+    peak: "高峰"                        # 占位待核对
+    sharp_peak: "尖峰"                  # 占位待核对
+  # point_map[i] 对应当日第 i 个 15 分钟（p00=00:00~00:15，p95=23:45~24:00）
+  # 下表是占位时段划分的展开映射，p00~p95 恰好各出现一次（占位待核对）
+  point_map:
+    - ["deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley"]  # p00-p07 占位待核对
+    - ["deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley"]  # p08-p15 占位待核对
+    - ["deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley", "deep_valley"]  # p16-p23 占位待核对
+    - ["valley", "valley", "valley", "valley", "valley", "valley", "valley", "valley"]  # p24-p31 占位待核对
+    - ["flat", "flat", "flat", "flat", "flat", "flat", "flat", "flat"]  # p32-p39 占位待核对
+    - ["peak", "peak", "peak", "peak", "peak", "peak", "peak", "peak"]  # p40-p47 占位待核对
+    - ["valley", "valley", "valley", "valley", "valley", "valley", "valley", "valley"]  # p48-p55 占位待核对
+    - ["flat", "flat", "flat", "flat", "flat", "flat", "flat", "flat"]  # p56-p63 占位待核对
+    - ["flat", "flat", "flat", "flat", "peak", "peak", "peak", "peak"]  # p64-p71 占位待核对
+    - ["peak", "peak", "peak", "peak", "sharp_peak", "sharp_peak", "sharp_peak", "sharp_peak"]  # p72-p79 占位待核对
+    - ["sharp_peak", "sharp_peak", "sharp_peak", "sharp_peak", "flat", "flat", "flat", "flat"]  # p80-p87 占位待核对
+    - ["flat", "flat", "flat", "flat", "flat", "flat", "flat", "flat"]  # p88-p95 占位待核对
+  # 等价的紧凑表述（占位待核对，仅便于人工阅读，不参与加载）：
+  # deep_valley p00-p23；valley p24-p31、p48-p55；flat p32-p39、p56-p67、p84-p95；
+  # peak p40-p47、p68-p75；sharp_peak p76-p83
+  segment_prices:                       # 占位待核对：分时电价参考（元/MWh），仅用于风险标注，不做电价预测
+    deep_valley: -50.0                  # 占位待核对：负电价风险阈值参考，非官方价格
+    valley: 180.0                       # 占位待核对
+    flat: 350.0                         # 占位待核对
+    peak: 650.0                         # 占位待核对
+    sharp_peak: 900.0                   # 占位待核对
+
+# ===== 二、申报约束 =====
+declaration:
+  deadline: "D-1 10:30"                 # 占位待核对：日前申报截止时刻，须按交易中心公告核对
+  deadline_timezone: "Asia/Shanghai"    # 占位待核对：时区口径
+  power_limits_mw:                      # 占位待核对：单机演示口径，非场站实际容量
+    min: 0.0                            # 占位待核对
+    max: 5.0                            # 占位待核对（与 power.DEFAULT_PARAMS.capacity_mw 对齐）
+  energy_limits_mwh:                    # 占位待核对：日电量上下限
+    min_per_day: 0.0                    # 占位待核对
+    max_per_day: 120.0                  # 占位待核对（5MW × 24h 演示值，非政策值）
+  price_limits_yuan_per_mwh:            # 占位待核对：报价上下限
+    min: -50.0                          # 占位待核对：负价下限仅为风险标注用
+    max: 1500.0                         # 占位待核对
+
+# ===== 三、偏差考核 =====
+deviation:
+  tolerance_band_pct: 5.0               # 占位待核对：免考核带宽 ±X%
+  band_basis: "declared_energy"         # 占位待核对：declared_energy | installed_capacity（枚举待核对）
+  excess_charge:                        # 占位待核对：超带单价公式（结构化，非可执行字符串）
+    formula: "linear"                   # 占位待核对：linear | tiered（枚举待核对）
+    coefficient: 1.0                    # 占位待核对：超带电量 × 系数 × 参考价
+    reference_price: "monthly_average"  # 占位待核对：monthly_average | day_ahead_clearing（枚举待核对）
+    reference_price_value: 350.0        # 占位待核对：元/MWh，仅离线演示用
+    cap_yuan: null                      # 占位待核对：null 表示不设上限（待核对）
+  settlement_cycle: "monthly"           # 占位待核对：考核结算周期（待核对）
+
+# ===== 四、场站约束 =====
+station:
+  maintenance: []                       # 占位待核对：首版留空；非空元素格式见下（全部占位）
+    # - start: "2026-12-05 00:00"       # 占位待核对
+    #   end:   "2026-12-07 24:00"       # 占位待核对
+    #   derated_mw: 0.0                 # 占位待核对
+    #   source: "占位规则，待核对"
+  curtailment_priority:                 # 占位待核对：限电优先级，数值越小越先限
+    - {type: "wind", priority: 1, source: "占位规则，待核对"}
+    - {type: "pv",   priority: 2, source: "占位规则，待核对"}
+
+# ===== 五、不确定度系数（供 L3 条件化经验区间使用，全部占位待核对） =====
+uncertainty:
+  steep_segment_factor: 0.12            # 占位待核对：cut_in < hub_ws < rated 的加成
+  near_cutout_factor: 0.25              # 占位待核对：hub_ws ≥ 0.8×cut_out 的加成
+  broken_cloud_factor: 0.18             # 占位待核对：0.3 < cldt < 0.8 且有日照的加成
+  lead_time_growth_per_day: 0.06        # 占位待核对：每远离起报一天的线性增长
+  k_cap: 0.45                           # 占位待核对：不确定度系数上限
+  method_note: "经验近似，非统计分位数；上游无集合预报（占位待核对）"
+
+# ===== 六、负荷侧指数（零新数据，阈值占位待核对） =====
+load_index:
+  hdd_base_c: 18.0                      # 占位待核对：供暖度日基准温度
+  cdd_base_c: 26.0                      # 占位待核对：制冷度日基准温度
+  apparent_temp_note: "经验式，无辐射与服装修正；仅叙事辅助，非负荷预测（占位待核对）"
+
+# ===== 七、风险标注阈值（占位待核对） =====
+risk_flags:
+  negative_price_window:                # 占位待核对：负电价高危窗口（由分时价与净负荷共同判定）
+    price_below_yuan_per_mwh: 0.0       # 占位待核对
+    require_segment: ["deep_valley"]    # 占位待核对
+  deep_valley_high_risk: true           # 占位待核对：是否标注深谷高危
+  evening_ramp_window: "17:00-21:00"    # 占位待核对：晚高峰爬坡观察窗口
+  ramp_shift_alert_minutes: 30          # 占位待核对：爬坡漂移告警阈值
+
+# ===== 八、全局免责（沿用 server.py:19 的口径并扩展） =====
+disclaimer: "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准（占位待核对）"
