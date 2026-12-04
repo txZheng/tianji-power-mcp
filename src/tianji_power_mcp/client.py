@@ -48,8 +48,12 @@ SNAPSHOT_MAX_DEFAULT = 2
 
 MAX_HOURS = 240
 MAX_START_HOUR = 72
-# 实测：3h 会被服务端拒绝（20010，仅提供 15min/1h）
-T_RES_ALLOWED = ("1h", "15min")
+# 订阅实际口径（get_capability 的 t_res_allowed）：当前订阅仅授权 1h。
+# 15min 见于 API 文档但订阅未授权（上游 20010「时间分辨率未授权: 15min」），故不列入能力申报。
+T_RES_ALLOWED = ("1h",)
+# 文档口径／请求路径支持的分辨率格式：normalize_t_res 仍接受 15min（格式合法），
+# 15min 计算链路（step_hours=0.25）完整保留，订阅将来授权后可直接使用。
+T_RES_DOCUMENTED = ("1h", "15min")
 _RESOLUTION = {"1h": timedelta(hours=1), "15min": timedelta(minutes=15)}
 
 
@@ -210,9 +214,9 @@ def parse_location(location: str) -> tuple[float, float]:
 def normalize_t_res(value: str) -> str:
     """只允许 1h / 15min，其余在发请求前就拦掉（免得白烧额度）。"""
     text = str(value or "1h").strip().lower()
-    if text not in T_RES_ALLOWED:
+    if text not in T_RES_DOCUMENTED:
         raise TianjiError(
-            f"t_res 只能是 {' 或 '.join(T_RES_ALLOWED)}；服务端仅提供 15min/1h 分辨率"
+            f"t_res 只能是 {' 或 '.join(T_RES_DOCUMENTED)}；服务端仅提供 15min/1h 分辨率"
             f"（3h 实测返回 20010）。收到 {value!r}"
         )
     return text
@@ -777,6 +781,11 @@ class TianjiClient:
                 "hours_max": MAX_HOURS,
                 "max_fetch_days": self.settings.max_fetch_days,
                 "t_res_allowed": list(T_RES_ALLOWED),
+                "t_res_note": (
+                    "15min 见于 API 文档但当前订阅未授权（上游 20010「时间分辨率未授权: 15min」），"
+                    "请求路径（step_hours=0.25）仍保留、授权后可直接使用；"
+                    "t_res_allowed 按订阅实际口径申报，当前仅 1h。"
+                ),
                 "cache_ttl_seconds": CACHE_TTL_SECONDS,
                 "disk_cache": {
                     "enabled": self.settings.disk_cache,

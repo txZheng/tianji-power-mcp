@@ -6,6 +6,17 @@
 
 ## [未发布]
 
+## [0.6.3] - 2026-12-04
+
+### 修复
+
+- `get_capability` 的 `limits.t_res_allowed` 从「文档口径」改为「订阅实际口径」，只报 `["1h"]`：15min 见于 API 文档但当前订阅未授权（上游 20010「时间分辨率未授权: 15min」），不再列入能力申报；`limits` 新增 `t_res_note` 说明该口径与「请求路径保留、授权后可直接使用」
+- 只动能力申报，不动请求路径：`normalize_t_res` 的格式校验仍接受 15min（格式合法），15min 计算链路（`power.py` / `pv.py` / `daily.py` 的 `step_hours=0.25`）一行未删；8 个工具对外签名、`render.py` 的 `format_version` 与金样本、`three_day_outlook` 金样本均不变
+
+### 测试
+
+- 离线测试 160 → 162 项（新增 2 项：`t_res_allowed` 只含 1h、`t_res_note` 存在且含「未授权」）；原 `normalize_t_res("15min")` 及 15min 步长/电量/fixture 用例全部仍绿
+
 ## [0.6.2] - 2026-12-04
 
 ### 变更

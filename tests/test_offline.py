@@ -947,6 +947,24 @@ class UsageLedgerTest(unittest.TestCase):
         self.assertIn("usage", cap)
         self.assertEqual(cap["usage"]["today_calls"], 1)
 
+    def test_capability_t_res_allowed_subscribed_only_1h(self):
+        """能力申报改为订阅实际口径：只报 1h，15min 不再列入 t_res_allowed。"""
+        client = self._client(StubAPI(datetime(2026, 11, 18, 20, 0, tzinfo=CST)))
+        limits = client.capability()["limits"]
+        self.assertEqual(limits["t_res_allowed"], ["1h"])
+        self.assertNotIn("15min", limits["t_res_allowed"])
+
+    def test_capability_t_res_note_explains_unauthorized_15min(self):
+        """t_res_note 说明 15min 为文档口径、订阅未授权、请求路径保留。"""
+        client = self._client(StubAPI(datetime(2026, 11, 18, 20, 0, tzinfo=CST)))
+        limits = client.capability()["limits"]
+        note = limits["t_res_note"]
+        self.assertIsInstance(note, str)
+        self.assertIn("未授权", note)
+        self.assertIn("15min", note)
+        self.assertIn("20010", note)
+        self.assertIn("请求路径", note)
+
 
 class DiskCacheTest(unittest.TestCase):
     """落盘缓存：跨进程复用、起报翻页失效、窗口变长自动续取。"""
