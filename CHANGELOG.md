@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+## [0.6.2] - 2026-12-04
+
+### 变更
+
+- bundle 包名 `@local/tianji-power-mcp` → `tianji-power-mcp`（去 scope，与 dsh-approval-ping / dsh-multitask 命名一致）；安装规格不变（`github:txZheng/tianji-power-mcp#path:dsh-bundles/tianji-power`），MCP 服务注册仍在 profile 层 cordis.patch.yml
+
 ## [0.6.1] - 2026-12-04
 
 ### 修复
