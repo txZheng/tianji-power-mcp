@@ -410,6 +410,8 @@ scripts/        fetch_fixture.py（1 次额度）/ smoke_stdio.py（零额度）
 
 推送后 GitHub Actions（`.github/workflows/ci.yml`）会在 Python 3.10 / 3.13 上自动跑同一套离线测试。
 
+另有一类并行的**人工对话回归测试**：在 DSH / WorkBuddy 客户端逐条粘贴自然语言话术、对答案并核对额度，发版前全量跑，见 [docs/CONVERSATION_TESTS.md](docs/CONVERSATION_TESTS.md)。
+
 固版格式由金样本锁定（`tests/fixtures/*.golden.md`）。**有意**修改格式时：升 `format_version` → 重生成金样本 → 人工审阅 → CHANGELOG 记一条。两个 profile 各有一条重生成命令：
 
 `three_day_outlook`（三日风光展望，format_version 1）：
