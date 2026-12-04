@@ -391,13 +391,16 @@ def power_weather_hint(
     description=(
         "风电/光伏关心的关键要素逐时快照（含轮毂风速、露点、风力等级等派生量）。"
         "period 支持人话时段，留空则从现在起 hours 小时。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
     )
 )
 def wind_solar_snapshot(location: str, period: str = "", hours: int = 24, t_res: str = "1h") -> dict:
     fields = ["t2m", "rh2m", "ssrd", "ws10m", "ws100m", "wd100m", "cldt", "tp"]
+    note = None
     try:
         window = _window_for(period, hours)
-        series = _client().series_for_window(location, window, t_res).project(fields)
+        series, note = _series_for_resolution(_client(), location, window, t_res)
+        series = series.project(fields)
     except TianjiError as exc:
         return _error(exc)
     empty = _require_rows(series, window)
@@ -421,7 +424,10 @@ def wind_solar_snapshot(location: str, period: str = "", hours: int = 24, t_res:
                 "tp": rich.get("tp"),
             }
         )
-    return _envelope({"rows": rows}, series)
+    result: dict[str, Any] = {"rows": rows}
+    if note:
+        _resample_gaps(note, result)
+    return _envelope(result, series)
 
 
 @server.tool(
@@ -431,6 +437,7 @@ def wind_solar_snapshot(location: str, period: str = "", hours: int = 24, t_res:
         "切入/额定/切出、轮毂高度、容量、自定义 curve 均可指定；"
         "kind=pv 按辐照度×性能比×温度修正算光伏出力，pr/tilt_gain 可指定。"
         "t_res=15min 时按 15 分钟分辨率取数，能量按每行 0.25 小时累计（默认 1h）。"
+        "请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
     )
 )
 def theoretical_power(
@@ -452,11 +459,13 @@ def theoretical_power(
     if kind not in ("wind", "pv"):
         return _error(ValueError(f"kind 只能是 wind 或 pv，收到 {kind!r}"))
     step_hours = 0.25 if str(t_res).strip().lower() == "15min" else 1.0
+    note = None
     try:
         if kind == "wind":
             power.check_params(cut_in, rated, cut_out, hub_height, capacity_mw, step_hours=step_hours)
             window = _window_for(period, hours)
-            series = _client().series_for_window(location, window, t_res).project(["ws10m", "ws100m", "t2m"])
+            series, note = _series_for_resolution(_client(), location, window, t_res)
+            series = series.project(["ws10m", "ws100m", "t2m"])
             result = power.simulate(
                 series.rows,
                 hub_height=hub_height,
@@ -470,7 +479,8 @@ def theoretical_power(
         else:
             pv.check_params(capacity_mw, pr, -0.004, tilt_gain, step_hours=step_hours)
             window = _window_for(period, hours)
-            series = _client().series_for_window(location, window, t_res).project(["ssrd", "t2m"])
+            series, note = _series_for_resolution(_client(), location, window, t_res)
+            series = series.project(["ssrd", "t2m"])
             result = pv.simulate(
                 series.rows,
                 capacity_mw=capacity_mw,
@@ -483,6 +493,8 @@ def theoretical_power(
     empty = _require_rows(series, window)
     if empty:
         return empty
+    if note:
+        _resample_gaps(note, result)
     return _envelope(result, series)
 
 
@@ -494,6 +506,7 @@ def theoretical_power(
         "（演示模型，非功率预测，参数口径同 theoretical_power）。"
         "period 支持人话时段（未来3天 / 明天 / 2026-12-01~2026-12-03），留空则从现在起 hours 小时。"
         "复用同一份缓存，同坐标的后续提问不额外消耗额度。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
     )
 )
 def daily_summary(
@@ -516,6 +529,7 @@ def daily_summary(
         return _error(ValueError(f"kind 只能是 general / wind / pv / both，收到 {kind!r}"))
     want_wind = kind in ("wind", "both")
     want_pv = kind in ("pv", "both")
+    note = None
     try:
         if want_wind:
             power.check_params(cut_in, rated, cut_out, hub_height, capacity_mw)
@@ -523,7 +537,8 @@ def daily_summary(
             pv.check_params(capacity_mw, pr, -0.004, tilt_gain)
         window = _window_for(period, hours)
         fields = ["t2m", "rh2m", "ws10m", "ws100m", "cldt", "tp", "pres", "ssrd"]
-        series = _client().series_for_window(location, window, t_res).project(fields)
+        series, note = _series_for_resolution(_client(), location, window, t_res)
+        series = series.project(fields)
     except (ValueError, TianjiError) as exc:
         return _error(exc)
     empty = _require_rows(series, window)
@@ -549,6 +564,8 @@ def daily_summary(
         "first": series.rows[0]["time"] if series.rows else None,
         "last": series.rows[-1]["time"] if series.rows else None,
     }
+    if note:
+        _resample_gaps(note, result)
     return _envelope(result, series)
 
 
@@ -649,6 +666,7 @@ def render_report(
         "留空则从现在起 hours 小时。其他加工类工具会复用同一份缓存，**不需要**先调用本工具。"
         "fields 可选，用于投影列；limit>0 时只截断本次返回的行数。"
         "响应里的 api.coverage 说明数据相对请求窗口的覆盖情况，complete=false 时请把缺失小时数转述给用户。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
     )
 )
 def get_dataset(
@@ -673,9 +691,11 @@ def get_dataset(
     else:
         codes = list(elements.ALL_FIELDS)
 
+    resample_note = None
     try:
         window = _window_for(period, hours)
-        series = _client().series_for_window(location, window, t_res).project(codes)
+        series, resample_note = _series_for_resolution(_client(), location, window, t_res)
+        series = series.project(codes)
     except TianjiError as exc:
         return _error(exc)
 
@@ -696,20 +716,20 @@ def get_dataset(
     if coverage and not coverage["complete"]:
         notes.append(coverage["note"])
     note = "；".join(notes) + "。" if notes else ""
-    return _envelope(
-        {
-            "window": window.describe(),
-            "rows": rows,
-            "window_rows": window_rows,
-            "total_rows": total,
-            "returned_rows": len(rows),
-            "truncated": len(rows) < window_rows,
-            "note": note,
-            "unknown_fields": unknown,
-            "denied_fields": {code: elements.DENIED.get(code, "未授权") for code in denied},
-        },
-        series,
-    )
+    payload: dict[str, Any] = {
+        "window": window.describe(),
+        "rows": rows,
+        "window_rows": window_rows,
+        "total_rows": total,
+        "returned_rows": len(rows),
+        "truncated": len(rows) < window_rows,
+        "note": note,
+        "unknown_fields": unknown,
+        "denied_fields": {code: elements.DENIED.get(code, "未授权") for code in denied},
+    }
+    if resample_note:
+        _resample_gaps(resample_note, payload)
+    return _envelope(payload, series)
 
 
 @server.tool(

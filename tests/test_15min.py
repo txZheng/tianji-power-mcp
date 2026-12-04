@@ -7,7 +7,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from tianji_power_mcp import power, pv
+from tianji_power_mcp import derive, power, pv
 from tianji_power_mcp.client import Coverage, Series, iso, normalize_t_res
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample.json"
@@ -163,7 +163,7 @@ class DailySummaryStepTest(unittest.TestCase):
 
 
 class TheoreticalPowerToolTest(unittest.TestCase):
-    """server 层：t_res 透传给取数，step_hours 透传给 simulate。"""
+    """server 层：15min 未授权时工具层回退到 1h 重采样，标注齐全且电量守恒。"""
 
     def setUp(self):
         from tianji_power_mcp import server as srv
@@ -176,6 +176,9 @@ class TheoreticalPowerToolTest(unittest.TestCase):
 
         class FakeClient:
             calls = 0
+
+            def capability(self):
+                return {"limits": {"t_res_allowed": ["1h"]}}  # 已知未授权 15min
 
             def series_for_window(self, location, window, t_res="1h"):
                 t_res = normalize_t_res(t_res)
@@ -211,7 +214,7 @@ class TheoreticalPowerToolTest(unittest.TestCase):
             self.assertTrue(result["ok"], result.get("error"))
         self.assertEqual(self.seen, ["1h", "1h"])
 
-    def test_15min_wind_and_pv_match_1h(self):
+    def test_15min_known_unauthorized_falls_back_and_conserves(self):
         for kind in ("wind", "pv"):
             one = self.srv.theoretical_power("112.55,37.87", hours=24, kind=kind)
             quarter = self.srv.theoretical_power("112.55,37.87", hours=24, kind=kind, t_res="15min")
@@ -226,12 +229,17 @@ class TheoreticalPowerToolTest(unittest.TestCase):
                     quarter["data"]["summary"]["daylight_hours"],
                     one["data"]["summary"]["daylight_hours"],
                 )
-        self.assertEqual(self.seen, ["1h", "15min", "1h", "15min"])
+            note = quarter["data"]["resample"]
+            self.assertEqual(note["source"], derive.RESAMPLE_SOURCE)
+            self.assertEqual(note["interpolation"], derive.RESAMPLE_METHOD)
+            self.assertIn(derive.RESAMPLE_DATA_GAP, quarter["data"]["data_gaps"])
+        self.assertEqual(self.seen, ["1h", "1h", "1h", "1h"])  # 零 15min 请求
 
     def test_invalid_t_res_is_rejected(self):
         result = self.srv.theoretical_power("112.55,37.87", hours=24, t_res="3h")
         self.assertFalse(result["ok"])
         self.assertIn("t_res", result["error"])
+        self.assertEqual(self.seen, [])  # fail-fast，不发任何取数请求
 
 
 if __name__ == "__main__":

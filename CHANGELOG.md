@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+### 变更
+
+- 15min 工具层回退从「仅新工具接入」扩展到全部接受 `t_res` 的既有工具：`theoretical_power`、`wind_solar_snapshot`、`get_dataset`、`daily_summary` 统一走 `_series_for_resolution`。已知未授权（能力申报不含 15min）时零 15min 请求、只取 1h 一次并本地阶跃保持重采样；能力未知时尝试 15min，遇 20010 再回退；非法 `t_res` 一律 fail-fast
+- 上述工具在 15min 回退路径的返回 `data` 中补 `resample`（`source=resampled_from_1h`、`interpolation/method=step_hold`、`from_t_res=1h`、`to_t_res=15min`、`reason` 与 `data_gap`）与 `data_gaps` 条目，显性标注、不静默；`step_hours` 仍按 `t_res=15min` 取 0.25，电量与 1h 守恒。默认 1h 路径逐字节不变，`daily_summary` 未新增聚合功能
+- 测试 332 → 339 项：新增 `tests/test_15min_fallback_tools.py`（7 项，覆盖四工具的已知未授权 / 20010 运行时回退 / 原生 15min / 非法 `t_res` / 默认 1h / 电量守恒，全程 fake client + socket 打桩）；`tests/test_15min.py` 中 `theoretical_power` 的旧「15min 透传」断言改为「已知未授权零 15min 请求 + 1h 重采样 + 标注」；stdio 冒烟 11 工具 `calls_used=0`、退出码 0，真实请求 0 次
+
 ## [0.8.0] - 2026-12-04
 
 ### 新增
