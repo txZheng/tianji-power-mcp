@@ -1,8 +1,9 @@
-"""派生量计算：温湿、风切变、风力等级、降水相态。纯函数，便于离线测试。"""
+"""派生量计算：温湿、风切变、风力等级、降水相态、1h→15min 阶跃保持重采样。纯函数，便于离线测试。"""
 
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta
 
 # 蒲福风力等级上限（m/s，10 米高度标准）
 BEAUFORT_UPPER = [0.2, 1.5, 3.3, 5.4, 7.9, 10.7, 13.8, 17.1, 20.7, 24.4, 28.4, 32.6]
@@ -76,4 +77,58 @@ def enrich(row: dict) -> dict:
     out["force"] = beaufort_level(row.get("ws10m"))
     out["daytime"] = apparent_daytime(row.get("ssrd"))
     out["snow_frac"] = snow_fraction(row.get("pres"), row.get("tp"))
+    return out
+
+
+# 15min 回退标注（供 0.8.0 工具层复用，避免各处硬编码文案漂移）
+RESAMPLE_SOURCE = "resampled_from_1h"
+RESAMPLE_METHOD = "step_hold"
+RESAMPLE_DATA_GAP = "上游未授权 15min，由 1h 阶跃保持重采样"
+
+
+def _time_style(time_text: str) -> str:
+    """按输入 time 的文本形状选择 isoformat 的 timespec，保证回写格式同构。"""
+    clock = time_text.split("T", 1)[-1].split("+", 1)[0].split("-", 1)[0]
+    if "." in clock:
+        return "microseconds"
+    if clock.count(":") >= 2:
+        return "seconds"
+    return "minutes"
+
+
+def resample_1h_to_15min(rows: list[dict], method: str = "step_hold") -> list[dict]:
+    """1h 行 → 15min 行，阶跃保持（:00/:15/:30/:45，字段值原样保持）。
+
+    只支持 ``step_hold``：线性插值不守恒——日出/日落边界会多算亮行，
+    风速立方映射后风电/光伏电量会超阈——故绝不用于电量累计。
+    纯函数：不读文件、不打日志、不依赖墙钟；时间按输入格式回写，不改时区。
+    行缺 time 或 time 非法时 fail-fast，并带上行索引。
+    """
+    if method != "step_hold":
+        raise ValueError(
+            "仅支持 method='step_hold'（阶跃保持）；"
+            "线性插值不守恒（电量累计红线），本函数不实现线性插值"
+        )
+    if not rows:
+        return []
+
+    out: list[dict] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or "time" not in row:
+            raise ValueError(f"第 {index} 行缺少 time 字段，无法重采样")
+        raw = row["time"]
+        if not isinstance(raw, str) or not raw:
+            raise ValueError(f"第 {index} 行 time 非法: {raw!r}")
+        try:
+            start = datetime.fromisoformat(raw)
+        except ValueError as exc:
+            raise ValueError(f"第 {index} 行 time 无法解析: {raw!r}") from exc
+        timespec = _time_style(raw)
+        for k in range(4):
+            sub = dict(row)
+            formatted = (start + timedelta(minutes=15 * k)).isoformat(timespec=timespec)
+            if raw.endswith("Z") and formatted.endswith("+00:00"):
+                formatted = formatted[:-6] + "Z"
+            sub["time"] = formatted
+            out.append(sub)
     return out

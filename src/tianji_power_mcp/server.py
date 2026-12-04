@@ -398,9 +398,12 @@ def daily_summary(
     description=(
         "固版输出：按 profile 把分析固化成字节稳定的成稿（markdown），要点由规则从数据计算，"
         "口径、警示与免责的位置固定。当前 profile：three_day_outlook（三日风光展望："
-        "逐日表 + 规则要点 + 数据说明，风光双算，功率参数可指定）。"
+        "逐日表 + 规则要点 + 数据说明，风光双算，功率参数可指定）；"
+        "day_ahead_trading_brief（日前交易盘前简报：按山西时段表给出申报参考、P10/P50/P90、"
+        "敞口估算与规则依据；占位规则，不可用于正式申报）。"
         "period 支持人话时段（默认「未来3天」）。**成稿请原样转述给用户，数字与警示不得改写删减**；"
-        "如需补充解读，请在成稿之外另起说明。复用缓存，同坐标不额外消耗额度。"
+        "如需补充解读，请在成稿之外另起说明。新 profile 的成稿同样请原样转述给用户，数字与警示不得改写删减。"
+        "复用缓存，同坐标不额外消耗额度。"
     )
 )
 def render_report(
@@ -415,36 +418,53 @@ def render_report(
     curve: list[list[float]] | None = None,
     pr: float = 0.82,
     tilt_gain: float = 1.0,
+    t_res: str = "1h",
+    rulebook_version: str = "",
 ) -> dict:
     profile = (profile or "").strip() or "three_day_outlook"
     if profile not in render.PROFILES:
         names = ", ".join(f"{key}（{value['title']}）" for key, value in render.PROFILES.items())
         return _error(ValueError(f"未知 profile：{profile!r}；可用：{names}"))
+    rb = None
+    if profile == "day_ahead_trading_brief":
+        # 只有新 profile 需要规则；three_day_outlook 路径不加载，保持零开销。
+        try:
+            rb = rulebook.load("shanxi", path=RULEBOOK_PATH, today=RULEBOOK_TODAY)
+        except (rulebook.RulebookError, OSError, TypeError, ValueError) as exc:
+            return _error(exc)
+        wanted = (rulebook_version or "").strip()
+        if wanted and wanted != rb.rulebook_version:
+            return _error(
+                TianjiError(
+                    f"当前无历史版本快照：请求的 rulebook_version={wanted!r}，"
+                    f"当前生效版本为 {rb.rulebook_version!r}（content_hash={rb.content_hash}）；"
+                    "历史版本快照能力排期 0.8.0，移除 rulebook_version 即可按当前生效版本出稿"
+                )
+            )
     try:
         power.check_params(cut_in, rated, cut_out, hub_height, capacity_mw)
         pv.check_params(capacity_mw, pr, -0.004, tilt_gain)
         window = _window_for(period, 72)
-        series = _client().series_for_window(location, window)
+        series = _client().series_for_window(location, window, t_res=t_res)
     except (ValueError, TianjiError) as exc:
         return _error(exc)
     empty = _require_rows(series, window)
     if empty:
         return empty
+    params = {
+        "hub_height": hub_height,
+        "cut_in": cut_in,
+        "rated": rated,
+        "cut_out": cut_out,
+        "capacity_mw": capacity_mw,
+        "curve": curve,
+        "pr": pr,
+        "tilt_gain": tilt_gain,
+    }
+    if rb is not None:
+        params["rulebook"] = rb
     try:
-        result = render.render_profile(
-            series,
-            window,
-            location,
-            profile,
-            hub_height=hub_height,
-            cut_in=cut_in,
-            rated=rated,
-            cut_out=cut_out,
-            capacity_mw=capacity_mw,
-            curve=curve,
-            pr=pr,
-            tilt_gain=tilt_gain,
-        )
+        result = render.render_profile(series, window, location, profile, **params)
     except ValueError as exc:
         return _error(exc)
     result["window"] = {

@@ -6,6 +6,19 @@
 
 ## [未发布]
 
+## [0.7.0] - 2026-12-04
+
+### 新增
+
+- 策略层 `strategy.py`：条件化经验区间 P10/P50/P90（rulebook 占位系数四条件叠加 + k_cap 封顶）、考核带免考核区间与越带电量、三档敞口金额估算、判据引用逐条回溯（rule/value/placeholder/source/triggered）；纯函数纪律（零文件 IO/零网络/零墙钟）；口径红线「经验近似，非统计分位数；上游无集合预报」，不声称功率预测精度
+- `render_report` 新 profile `day_ahead_trading_brief`（日前交易盘前简报，format_version=1）+ 金样本 `tests/fixtures/render_day_ahead_trading_brief.golden.md`；固定段序含「规则依据」（rulebook_version/content_hash/判据引用）与两段免责
+- `render_report` 新增 `t_res`（默认 "1h"，当前订阅仅授权 1h，15min 回退排期 0.8.0）与 `rulebook_version` 参数（指定历史版本暂不支持，当前无版本快照，不匹配即报错）
+- `derive.resample_1h_to_15min(rows, method="step_hold")`：1h→15min 阶跃保持重采样（0.7.0 前置决议：电量守恒实测精确相等，线性插值不守恒故不实现），配标注常量供 0.8.0 工具层回退复用
+
+### 测试
+
+- 离线测试 162 → 216 项（新增 54：strategy 24 + resample 17 + trading profile 13），unittest 全绿，零网络零额度
+
 ## [0.6.3] - 2026-12-04
 
 ### 修复

@@ -11,9 +11,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
-from . import daily, hints, power, pv
+from . import daily, hints, power, pv, strategy
 from .window import CST, iso
+
+if TYPE_CHECKING:  # 仅类型标注：render 层不加载规则文件，Rulebook 由调用方传入
+    from .rulebook import Rulebook
 
 # 风险行固定关心的灾种顺序（展示名取 hints 事件里的中文 name）
 RISK_HAZARDS = ("wind_strong", "wind_turbine", "icing", "heavy_rain", "cold", "heat")
@@ -211,12 +215,191 @@ def _three_day_outlook(
     }
 
 
+def _day_ahead_trading_brief(
+    series,
+    window,
+    location,
+    *,
+    hub_height=power.DEFAULT_PARAMS["hub_height"],
+    cut_in=power.DEFAULT_PARAMS["cut_in"],
+    rated=power.DEFAULT_PARAMS["rated"],
+    cut_out=power.DEFAULT_PARAMS["cut_out"],
+    capacity_mw=power.DEFAULT_PARAMS["capacity_mw"],
+    curve=None,
+    pr=pv.DEFAULT_PARAMS["pr"],
+    tilt_gain=pv.DEFAULT_PARAMS["tilt_gain"],
+    declared_quantile="p50",
+    rulebook: Rulebook | None = None,
+) -> dict:
+    """日前交易盘前简报：把 L3 策略结果固版成字节稳定的成稿。
+
+    render 层保持零文件 IO / 零网络 / 无墙钟：L2 Rulebook 必须由调用方加载后显式传入；
+    起报时刻只取 series.time_init（缺失时用窗口起点），不读墙钟。
+    """
+    if rulebook is None:
+        raise ValueError(
+            "day_ahead_trading_brief 需要显式传入 rulebook：render 层保持零文件 IO，"
+            "请由调用方加载 L2 规则后以 rulebook= 传入"
+        )
+
+    init = getattr(series, "time_init", None) or iso(window.start)
+    out = strategy.build_strategy(
+        series.rows,
+        rulebook,
+        hub_height=hub_height,
+        cut_in=cut_in,
+        rated=rated,
+        cut_out=cut_out,
+        capacity_mw=capacity_mw,
+        curve=curve,
+        pr=pr,
+        tilt_gain=tilt_gain,
+        declared_quantile=declared_quantile,
+        time_init=init,
+    )
+    segments, totals = out["segments"], out["daily"]
+
+    def show(value) -> str:
+        """判据值可能是数值、字符串或 null；统一成确定、可读的文本。"""
+        if value is None:
+            return "—"
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if isinstance(value, (int, float)):
+            return _g(value)
+        return str(value)
+
+    lines: list[str] = []
+    lines.append(f"# {location} 日前交易盘前简报")
+    lines.append("")
+    lines.append(
+        f"起报 {_full_datetime(init)} ｜ 窗口 {_short_datetime(iso(window.start))} → {_short_datetime(iso(window.end))}"
+        f"（{_g(window.hours)}h）"
+    )
+    lines.append(
+        f"口径：{_g(capacity_mw)}MW 默认功率曲线 ｜ 光伏 GHI×PR{_g(pr)}（理论演示，非功率预测）"
+        f" ｜ 申报分位 {declared_quantile}"
+    )
+    lines.append("")
+    lines.append("| 时段 | 风电 MWh | 光伏 MWh | P10 MWh | P50 MWh | P90 MWh | 申报 MWh | 免考核带 MWh | 敞口估算 元 |")
+    lines.append("|---|---|---|---|---|---|---|---|---|")
+    for seg in segments:
+        lines.append(
+            f"| {seg['segment_name']} | {_g(seg['wind_energy_mwh'])} | {_g(seg['pv_energy_mwh'])} "
+            f"| {_g(seg['p10_energy_mwh'])} | {_g(seg['p50_energy_mwh'])} | {_g(seg['p90_energy_mwh'])} "
+            f"| {_g(seg['declared_energy_mwh'])} "
+            f"| {_g(seg['band_lower_mwh'])}~{_g(seg['band_upper_mwh'])} "
+            f"| {_g(seg[f'{declared_quantile}_exposure_estimate_yuan'])} |"
+        )
+    declared_sum = sum(seg["declared_energy_mwh"] for seg in segments)
+    lower_sum = sum(seg["band_lower_mwh"] for seg in segments)
+    upper_sum = sum(seg["band_upper_mwh"] for seg in segments)
+    lines.append(
+        f"| 合计 | {_g(totals['wind_energy_mwh'])} | {_g(totals['pv_energy_mwh'])} "
+        f"| {_g(totals['p10_energy_mwh'])} | {_g(totals['p50_energy_mwh'])} | {_g(totals['p90_energy_mwh'])} "
+        f"| {_g(declared_sum)} | {_g(lower_sum)}~{_g(upper_sum)} "
+        f"| {_g(totals['total_exposure_estimate_yuan'])} |"
+    )
+
+    lines.append("")
+    lines.append("要点：")
+    lines.append(
+        f"- 申报参考：推荐分位 {out['recommended_quantile']}；{out['recommended_quantile_reason']}；"
+        f"本次申报分位 {out['declared_quantile']}"
+    )
+    if segments:
+        peak = max(segments, key=lambda seg: seg["k_max"])
+        cap_value = next(
+            (item["value"] for item in out["judgements"] if item["rule"] == "uncertainty.k_cap"), None
+        )
+        lines.append(
+            f"- 不确定度：最大 k_max 时段 {peak['segment_name']}（{_g(peak['k_max'])}），"
+            f"k 由规则条件叠加并受 k_cap={show(cap_value)} 封顶"
+        )
+    lines.append(
+        f"- 越带估算：p10 超带 {_g(totals['p10_excess_estimate_mwh'])} MWh"
+        f" / 敞口 {_g(totals['p10_exposure_estimate_yuan'])} 元；"
+        f"p50 超带 {_g(totals['p50_excess_estimate_mwh'])} MWh"
+        f" / 敞口 {_g(totals['p50_exposure_estimate_yuan'])} 元；"
+        f"p90 超带 {_g(totals['p90_excess_estimate_mwh'])} MWh"
+        f" / 敞口 {_g(totals['p90_exposure_estimate_yuan'])} 元"
+    )
+    lines.append(
+        f"- 电量：风电 {_g(totals['wind_energy_mwh'])} MWh，光伏 {_g(totals['pv_energy_mwh'])} MWh，"
+        f"P50 合计 {_g(totals['p50_energy_mwh'])} MWh"
+    )
+
+    lines.append("")
+    lines.append("规则依据：")
+    lines.append(f"- rulebook_version：{rulebook.rulebook_version}")
+    lines.append(f"- content_hash：{rulebook.content_hash}")
+    lines.append(f"- effective_date：{rulebook.effective_date}")
+    lines.append("- 判据引用（rule=value ｜ 占位 ｜ 来源 ｜ 触发次数）：")
+    for item in out["judgements"]:
+        flag = "占位规则，待核对" if item["placeholder"] else "正式规则"
+        source = str(item["source"]) or "—"
+        lines.append(
+            f"  - {item['rule']}={show(item['value'])} ｜ {flag} ｜ 来源：{source} "
+            f"｜ 触发 {item['triggered']} 次（{item['trigger']}）"
+        )
+    lines.append(f"- 分位口径：{out['quantile_caveat']}")
+
+    lines.append("")
+    lines.append("数据说明：")
+    coverage_note = series.coverage.describe()["note"] if series.coverage else "—"
+    lines.append(f"- 覆盖：{coverage_note}")
+    gaps = list(out["data_gaps"]) + list(out["rulebook_gaps"])
+    if not gaps:
+        lines.append("- 缺口：无")
+    else:
+        for gap in out["data_gaps"]:
+            lines.append(f"- 数据缺口：{gap}")
+        for gap in out["rulebook_gaps"]:
+            lines.append(f"- 规则缺口：{gap}")
+    lines.append(
+        "- 免责：理论出力为演示模型（功率曲线 / 辐照×PR×温度修正），非功率预测；"
+        "参考提示，非正式气象预报，不构成生产指令"
+    )
+    lines.append(
+        "- 免责：申报参考基于占位规则，非正式申报指令，不可用于正式申报，须以交易中心正式规则为准"
+    )
+
+    return {
+        "profile": "day_ahead_trading_brief",
+        "format_version": 1,
+        "markdown": "\n".join(lines) + "\n",
+        "payload": {
+            "segments": segments,
+            "daily": totals,
+            "judgements": out["judgements"],
+            "rulebook_version": rulebook.rulebook_version,
+            "content_hash": rulebook.content_hash,
+            "effective_date": rulebook.effective_date,
+            "declared_quantile": out["declared_quantile"],
+            "recommended_quantile": out["recommended_quantile"],
+            "quantile_caveat": out["quantile_caveat"],
+            "data_gaps": out["data_gaps"],
+            "rulebook_gaps": out["rulebook_gaps"],
+        },
+    }
+
+
 PROFILES: dict[str, dict] = {
     "three_day_outlook": {
         "version": 1,
         "title": "三日风光展望",
         "description": "风光双算：逐日表 + 规则要点 + 固定口径与免责；period 建议「未来N天」，也可自定义时段",
         "render": _three_day_outlook,
+    },
+    "day_ahead_trading_brief": {
+        "version": 1,
+        "title": "日前交易盘前简报",
+        "description": (
+            "按山西时段表给出申报参考、P10/P50/P90、敞口估算与规则依据；"
+            "占位规则，不可用于正式申报。成稿请原样转述给用户，数字与警示不得改写删减；"
+            "如需补充解读，请在成稿之外另起说明"
+        ),
+        "render": _day_ahead_trading_brief,
     },
 }
 
