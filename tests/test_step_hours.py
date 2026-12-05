@@ -4,8 +4,9 @@
 strategy / daily 的电量累计仍按 1h 步长。本文件验证 t_res 入参决定每行小时数：
 1h → 1.0，15min → 0.25，未知值 fail-fast；1h 默认路径金样本逐字节不变。
 
-15min 注入行由 derive.resample_1h_to_15min（step_hold）从离线 fixture 生成，
-与 1h 输入等价；step_hours 贯通后两者电量必须守恒（浮点用 isclose 容差）。
+15min 注入行由 derive.resample_1h_to_15min（默认 linear）从离线 fixture 生成；
+按 2026-12-05 用户拍板，各分辨率独立计算、不要求跨分辨率守恒，相关断言改为
+宽松 sanity（实测最大段级偏差约 5.7%），1h 默认路径的逐字节金样本断言不变。
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ def _context():
 
 
 def _resampled(series):
-    """1h fixture → 等价 15min 注入行（不改动原 series）。"""
+    """1h fixture → 15min 注入行（默认线性插值重建，不改动原 series）。"""
     out = copy.copy(series)
     out.rows = derive.resample_1h_to_15min(series.rows)
     return out
@@ -80,8 +81,13 @@ def _render(series, window, profile, t_res, rb=None):
 
 
 class StepHoursThreadingTest(unittest.TestCase):
-    def test_trading_15min_conserves_energy_vs_1h(self):
-        """15min 注入行 × 0.25h 与 1h × 1h 的段/日电量与敞口守恒。"""
+    def test_trading_15min_stays_in_sanity_band_vs_1h(self):
+        """15min 线性注入 × 0.25h 与 1h × 1h 的段/日电量与敞口量级 sanity。
+
+        用户拍板（2026-12-05）：各分辨率独立计算、不要求跨分辨率守恒，细微差别
+        可接受。实测段级最大相对偏差约 5.7%（valley wind_energy）、日级约 1.3%，
+        故取 rel_tol=0.10 / abs_tol=1e-9；不是守恒承诺。
+        """
         series, window, rb = _context()
         s15 = _resampled(series)
         self.assertEqual(len(s15.rows), 4 * len(series.rows))
@@ -94,7 +100,7 @@ class StepHoursThreadingTest(unittest.TestCase):
             for field in SEGMENT_FIELDS:
                 with self.subTest(segment=seg_a["segment"], field=field):
                     self.assertTrue(
-                        math.isclose(seg_a[field] or 0.0, seg_b[field] or 0.0, rel_tol=1e-12, abs_tol=1e-12),
+                        math.isclose(seg_a[field] or 0.0, seg_b[field] or 0.0, rel_tol=0.10, abs_tol=1e-9),
                         f"{field}: {seg_a[field]} != {seg_b[field]}",
                     )
         for field in DAILY_FIELDS:
@@ -103,14 +109,18 @@ class StepHoursThreadingTest(unittest.TestCase):
                     math.isclose(
                         base["payload"]["daily"][field] or 0.0,
                         out["payload"]["daily"][field] or 0.0,
-                        rel_tol=1e-12,
-                        abs_tol=1e-12,
+                        rel_tol=0.10,
+                        abs_tol=1e-9,
                     ),
-                    f"daily {field} 不守恒",
+                    f"daily {field} 超 sanity 带",
                 )
 
-    def test_outlook_15min_conserves_energy_vs_1h(self):
-        """three_day_outlook 的 daily_summary 步长也随 t_res 贯通。"""
+    def test_outlook_15min_stays_in_sanity_band_vs_1h(self):
+        """three_day_outlook 的 daily_summary 步长随 t_res 贯通；跨分辨率只做 sanity。
+
+        实测风电 365.0→363.0（-0.55%）、光伏 53.2→52.5（-1.3%），
+        用户拍板接受细微差别，故取 rel_tol=0.10。
+        """
         series, window, _ = _context()
         base = _render(series, window, "three_day_outlook", "1h")
         out = _render(_resampled(series), window, "three_day_outlook", "15min")
@@ -122,10 +132,10 @@ class StepHoursThreadingTest(unittest.TestCase):
                     math.isclose(
                         totals_a[key]["energy_mwh"],
                         totals_b[key]["energy_mwh"],
-                        rel_tol=1e-12,
-                        abs_tol=1e-12,
+                        rel_tol=0.10,
+                        abs_tol=1e-9,
                     ),
-                    f"{key} 电量不守恒",
+                    f"{key} 电量超 sanity 带",
                 )
         self.assertEqual(totals_a["hours"], totals_b["hours"])
 

@@ -1,7 +1,7 @@
 """既有工具 15min 工具层回退离线测试：全程 fake client + socket 打桩，零联网。
 
 覆盖 theoretical_power / wind_solar_snapshot / get_dataset / daily_summary：
-已知未授权 → 不发 15min 请求、1h 取数一次、本地阶跃保持并显性标注；
+已知未授权 → 不发 15min 请求、1h 取数一次、本地线性插值重建并显性标注；
 能力未知 → 运行时 20010 回退；非法 t_res fail-fast；默认 1h 无回退标注。
 """
 
@@ -153,7 +153,13 @@ class FallbackToolsTest(unittest.TestCase):
             self.assertNotIn("data_gaps", out["data"])
             self.assertEqual(out["api"]["rows"], 24)
 
-    def test_fallback_energy_conserved(self):
+    def test_fallback_energy_within_sanity_band(self):
+        """回退路径零 15min 请求 + 标注齐全；跨分辨率数值不再要求精确相等。
+
+        用户拍板（2026-12-05）：各分辨率独立计算，接受细微差别。实测风电电量
+        Δ-0.175 MWh、光伏 Δ-0.22 MWh、mean_mw 0.655→0.648（约 1.1%），故取
+        rel_tol=0.05 做量级 sanity，不是守恒承诺。
+        """
         with no_network():
             base_power = self.invoke("theoretical_power")
             fallback_power = self.invoke("theoretical_power", "15min")
@@ -161,23 +167,29 @@ class FallbackToolsTest(unittest.TestCase):
             fallback_daily = self.invoke("daily_summary", "15min")
         self.assert_fallback_note(fallback_power, reason_fragment="能力申报")
         self.assert_fallback_note(fallback_daily, reason_fragment="能力申报")
-        self.assertEqual(
-            fallback_power["data"]["summary"]["mean_mw"],
-            base_power["data"]["summary"]["mean_mw"],
+        self.assertTrue(
+            math.isclose(
+                fallback_power["data"]["summary"]["mean_mw"],
+                base_power["data"]["summary"]["mean_mw"],
+                rel_tol=0.05,
+                abs_tol=1e-9,
+            )
         )
         for key in ("wind", "pv"):
             self.assertTrue(
                 math.isclose(
                     fallback_daily["data"]["totals"][key]["energy_mwh"],
                     base_daily["data"]["totals"][key]["energy_mwh"],
-                    rel_tol=1e-9,
+                    rel_tol=0.05,
                     abs_tol=0.05,
                 ),
-                f"{key}: 1h 与回退 15min 电量不守恒",
+                f"{key}: 1h 与回退 15min 电量超 sanity 带",
             )
         self.assertEqual(fallback_daily["data"]["totals"]["hours"], 24)
 
-    def test_pv_fallback_energy_conserved(self):
+    def test_pv_fallback_energy_within_sanity_band(self):
+        """光伏回退：电量差 Δ-0.22 MWh、日出边界 daylight 11.0→11.75h 均为
+        线性重建的真实行为变化（用户拍板接受），不再断言与 1h 精确相等。"""
         self.client.seen.clear()
         with no_network():
             base = srv.theoretical_power(LOC, hours=24, kind="pv")
@@ -188,13 +200,17 @@ class FallbackToolsTest(unittest.TestCase):
             math.isclose(
                 fallback["data"]["summary"]["energy_mwh"],
                 base["data"]["summary"]["energy_mwh"],
-                rel_tol=1e-9,
+                rel_tol=0.05,
                 abs_tol=0.05,
             )
         )
-        self.assertEqual(
+        self.assertGreaterEqual(
             fallback["data"]["summary"]["daylight_hours"],
             base["data"]["summary"]["daylight_hours"],
+        )
+        self.assertLessEqual(
+            fallback["data"]["summary"]["daylight_hours"],
+            base["data"]["summary"]["daylight_hours"] + 1.0,
         )
 
 

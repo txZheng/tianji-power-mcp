@@ -1,4 +1,4 @@
-"""派生量计算：温湿、风切变、风力等级、降水相态、1h→15min 阶跃保持重采样。纯函数，便于离线测试。"""
+"""派生量计算：温湿、风切变、风力等级、降水相态、1h→15min 线性插值重采样。纯函数，便于离线测试。"""
 
 from __future__ import annotations
 
@@ -82,8 +82,16 @@ def enrich(row: dict) -> dict:
 
 # 15min 回退标注（供 0.8.0 工具层复用，避免各处硬编码文案漂移）
 RESAMPLE_SOURCE = "resampled_from_1h"
-RESAMPLE_METHOD = "step_hold"
-RESAMPLE_DATA_GAP = "上游未授权 15min，由 1h 阶跃保持重采样"
+RESAMPLE_METHOD = "linear"
+RESAMPLE_DATA_GAP = (
+    "上游未授权 15min，由 1h 线性插值重采样（各分辨率独立计算，允许细微差别，"
+    "不得当作原生 15min 数据）"
+)
+
+# 风向是环形量（0° 与 360° 同向），线性插值会把 350°→10° 插成 180°，无物理意义，
+# 故与阶跃保持同口径处理。将来新增方位/角度类字段按同一口径加入本集合。
+_CIRCULAR_FIELDS = frozenset({"wd10m", "wd100m"})
+_RESAMPLE_METHODS = ("linear", "step_hold")
 
 
 def parse_iso_datetime(text: str) -> datetime:
@@ -106,23 +114,30 @@ def _time_style(time_text: str) -> str:
     return "minutes"
 
 
-def resample_1h_to_15min(rows: list[dict], method: str = "step_hold") -> list[dict]:
-    """1h 行 → 15min 行，阶跃保持（:00/:15/:30/:45，字段值原样保持）。
+def resample_1h_to_15min(rows: list[dict], method: str = "linear") -> list[dict]:
+    """1h 行 → 15min 行（:00/:15/:30/:45），默认线性插值。
 
-    只支持 ``step_hold``：线性插值不守恒——日出/日落边界会多算亮行，
-    风速立方映射后风电/光伏电量会超阈——故绝不用于电量累计。
-    纯函数：不读文件、不打日志、不依赖墙钟；时间按输入格式回写，不改时区。
-    行缺 time 或 time 非法时 fail-fast，并带上行索引。
+    ``method="linear"``：连续数值字段在相邻两小时之间按 0 / 0.25 / 0.5 / 0.75
+    插值，整点精确等于原生小时值；风向等环形字段（``_CIRCULAR_FIELDS``）不插值、
+    保持阶跃；末行无后继时保持该小时值；非数值字段原样保持。
+
+    ``method="step_hold"``：整行复制（0.7.0 旧口径），保留作向后兼容与守恒测试
+    参照，纯函数行为不变。
+
+    2026-12-05 用户拍板覆盖 0.7.0 决议：每种时间分辨率各自独立计算功率/电量，
+    不要求跨分辨率守恒，细微差别可接受；插值重建不得当作原生 15min 数据、
+    不声称精度。纯函数：不读文件、不打日志、不依赖墙钟；时间按输入格式回写，
+    不改时区。行缺 time 或 time 非法时 fail-fast，并带上行索引。
     """
-    if method != "step_hold":
+    if method not in _RESAMPLE_METHODS:
         raise ValueError(
-            "仅支持 method='step_hold'（阶跃保持）；"
-            "线性插值不守恒（电量累计红线），本函数不实现线性插值"
+            "仅支持 method='linear'（默认，线性插值）或 'step_hold'（阶跃保持）；"
+            f"收到 {method!r}"
         )
     if not rows:
         return []
 
-    out: list[dict] = []
+    parsed: list[tuple[str, datetime, str]] = []
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or "time" not in row:
             raise ValueError(f"第 {index} 行缺少 time 字段，无法重采样")
@@ -133,9 +148,25 @@ def resample_1h_to_15min(rows: list[dict], method: str = "step_hold") -> list[di
             start = parse_iso_datetime(raw)
         except ValueError as exc:
             raise ValueError(f"第 {index} 行 time 无法解析: {raw!r}") from exc
-        timespec = _time_style(raw)
+        parsed.append((raw, start, _time_style(raw)))
+
+    out: list[dict] = []
+    for index, row in enumerate(rows):
+        raw, start, timespec = parsed[index]
+        following = rows[index + 1] if method == "linear" and index + 1 < len(rows) else None
         for k in range(4):
             sub = dict(row)
+            if following is not None:
+                frac = k / 4
+                for name, value in row.items():
+                    if name == "time" or name in _CIRCULAR_FIELDS:
+                        continue
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
+                        continue
+                    end = following.get(name)
+                    if isinstance(end, bool) or not isinstance(end, (int, float)):
+                        continue
+                    sub[name] = value + (end - value) * frac
             formatted = (start + timedelta(minutes=15 * k)).isoformat(timespec=timespec)
             if raw.endswith("Z") and formatted.endswith("+00:00"):
                 formatted = formatted[:-6] + "Z"

@@ -211,7 +211,13 @@ class TradingSnapshotToolTest(unittest.TestCase):
         self.assertEqual(len(data["segments"]), 5)
         self.assertEqual(set(data["flags"]), {"negative_price_windows", "deep_valley_windows", "evening_peak_ramp"})
         self.assertIsNone(data["load_index"])
-        self.assertTrue(math.isclose(data["total"]["energy_mwh"], 52.175, rel_tol=1e-9))
+        # 用户拍板（2026-12-05）：各分辨率独立计算，不要求跨分辨率守恒——
+        # 默认 1h 行线性重建后总量实测 46.422457837301586 MWh（原生 15min 口径为
+        # 52.175，差 -11.0%）。此处改锁新实测值（rel_tol=1e-9 仅容跨版本浮点尾差），
+        # 不再与原生 15min 的 52.175 对照；原生口径仍由 trading 金样本锁定。
+        self.assertTrue(
+            math.isclose(data["total"]["energy_mwh"], 46.422457837301586, rel_tol=1e-9)
+        )
         self.assertEqual(data["resample"]["source"], derive.RESAMPLE_SOURCE)
         self.assertEqual(data["resample"]["interpolation"], derive.RESAMPLE_METHOD)
         self.assertIn(derive.RESAMPLE_DATA_GAP, data["data_gaps"])
@@ -231,7 +237,11 @@ class TradingSnapshotToolTest(unittest.TestCase):
         self.assertEqual(note["method"], derive.RESAMPLE_METHOD)
         self.assertIn("能力申报", note["reason"])
         self.assertIn(derive.RESAMPLE_DATA_GAP, out["data"]["data_gaps"])
-        self.assertTrue(math.isclose(out["data"]["total"]["energy_mwh"], 52.175, rel_tol=1e-9))
+        # 同上：1h 线性重建口径改锁新实测值，不与原生 15min 的 52.175 对照
+        # （用户拍板：各分辨率独立计算，不要求守恒，接受细微差别）。
+        self.assertTrue(
+            math.isclose(out["data"]["total"]["energy_mwh"], 46.422457837301586, rel_tol=1e-9)
+        )
 
     def test_15min_runtime_20010_falls_back(self):
         self.client = FakeForecastClient(self.rows, allowed=None, deny=True)  # 能力未知

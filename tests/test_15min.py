@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,8 +24,8 @@ def resample_hold(rows: list[dict], factor: int = 4) -> list[dict]:
     不用线性插值来验收 daylight 口径：日出/日落边界会把 0 与正值之间插出
     额外的有光行（本样本线性插值得 11.75h，而 1h 口径是 11.0h），且风速
     立方映射非线性——末行自配对的线性插值风电 Δ0.175 / 光伏 Δ0.22 MWh，
-    均超 0.1 的验收阈值。阶跃保持只检验「累计口径」本身，真实 15min 预报值
-    由 API 独立给出，不在此处模拟。
+    均超 0.1 的验收阈值。阶跃保持只作累计口径参照；按 2026-12-05 用户拍板，
+    各分辨率独立计算、不要求守恒，真实 15min 预报值由 API 独立给出，不在此处模拟。
     """
     out: list[dict] = []
     for row in rows:
@@ -120,11 +121,11 @@ class SimulateStepTest(unittest.TestCase):
         )
 
     def test_linear_interpolation_still_within_energy_tolerance(self):
-        """brief 指定的线性插值也能通过电量验收（日循环配对实测风电 Δ0.043、光伏 Δ0.02 MWh）。
+        """日循环配对线性插值的电量量级 sanity（实测风电 Δ0.043、光伏 Δ0.02 MWh）。
 
-        但它把 daylight_hours 从 11.0 抬到 11.75（日出边界插值），
-        末行自配对时电量误差还会涨到 0.175 / 0.22 MWh，
-        故口径一致性改用阶跃保持在上面的测试里验收。
+        2026-12-05 用户拍板：各分辨率独立计算、不对照，细微差别可接受；
+        日出边界 daylight 11.0→11.75、末行自配对 Δ0.175/0.22 MWh 均为已知行为，
+        不再作为守恒验收条件。
         """
         rows = load_rows()
         one_wind = wind_energy_mwh(power.simulate(rows), 1.0)
@@ -163,7 +164,7 @@ class DailySummaryStepTest(unittest.TestCase):
 
 
 class TheoreticalPowerToolTest(unittest.TestCase):
-    """server 层：15min 未授权时工具层回退到 1h 重采样，标注齐全且电量守恒。"""
+    """server 层：15min 未授权时工具层回退到 1h 重采样，标注齐全（跨分辨率只做 sanity）。"""
 
     def setUp(self):
         from tianji_power_mcp import server as srv
@@ -214,20 +215,33 @@ class TheoreticalPowerToolTest(unittest.TestCase):
             self.assertTrue(result["ok"], result.get("error"))
         self.assertEqual(self.seen, ["1h", "1h"])
 
-    def test_15min_known_unauthorized_falls_back_and_conserves(self):
+    def test_15min_known_unauthorized_falls_back_and_annotates(self):
+        """回退路径必须显性标注（红线）；跨分辨率数值不再要求精确相等。"""
         for kind in ("wind", "pv"):
             one = self.srv.theoretical_power("112.55,37.87", hours=24, kind=kind)
             quarter = self.srv.theoretical_power("112.55,37.87", hours=24, kind=kind, t_res="15min")
             self.assertTrue(quarter["ok"], quarter.get("error"))
             self.assertEqual(quarter["data"]["summary"]["hours"], 24)
-            self.assertEqual(
-                quarter["data"]["summary"]["mean_mw"],
-                one["data"]["summary"]["mean_mw"],
+            # 用户拍板（2026-12-05）：各分辨率独立计算，接受细微差别——
+            # 风电实测 mean_mw 0.655→0.648（约 1.1%）；只做 5% 量级 sanity，不要求守恒。
+            self.assertTrue(
+                math.isclose(
+                    quarter["data"]["summary"]["mean_mw"],
+                    one["data"]["summary"]["mean_mw"],
+                    rel_tol=0.05,
+                    abs_tol=1e-9,
+                )
             )
             if kind == "pv":
-                self.assertEqual(
+                # 线性插值在日出边界多算亮行：实测 daylight 11.0h → 11.75h；
+                # 不再断言相等，锁定「原值 ~ 原值+1h」区间（真实行为变化）。
+                self.assertGreaterEqual(
                     quarter["data"]["summary"]["daylight_hours"],
                     one["data"]["summary"]["daylight_hours"],
+                )
+                self.assertLessEqual(
+                    quarter["data"]["summary"]["daylight_hours"],
+                    one["data"]["summary"]["daylight_hours"] + 1.0,
                 )
             note = quarter["data"]["resample"]
             self.assertEqual(note["source"], derive.RESAMPLE_SOURCE)

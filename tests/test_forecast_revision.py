@@ -171,14 +171,29 @@ class DataGapTest(AssertCloseMixin, unittest.TestCase):
         self.assert_close(out["d_energy_mwh"]["pv"], lp - pp)
         self.assert_close(out["d_ws100m"]["mean_delta"], 0.5)
 
-    def test_15min_step_hold_preserves_energy_delta(self):
+    def test_15min_linear_delta_within_sanity_band(self):
+        """跨分辨率 Δ 精确相等断言已按用户拍板移除，改为提示性 sanity。
+
+        线性重建后两期同时重采样，风电 Δ 差 3.6e-14、光伏 Δ 差 0.00109 MWh
+        （相对约 0.08%）。2026-12-05 用户拍板各分辨率独立计算、接受细微差别，
+        故此处用 rel_tol=0.01；其余 Δ/金样本断言仍走严格 assert_close，不动。
+        """
         latest, previous = latest_payload(), prev_payload()
         base = revision.compute_revision(latest, previous)
         latest["rows"] = resample_1h_to_15min(latest["rows"])
         previous["rows"] = resample_1h_to_15min(previous["rows"])
         out = revision.compute_revision(latest, previous)
-        self.assert_close(out["d_energy_mwh"]["wind"], base["d_energy_mwh"]["wind"])
-        self.assert_close(out["d_energy_mwh"]["pv"], base["d_energy_mwh"]["pv"])
+        for kind in ("wind", "pv"):
+            with self.subTest(kind=kind):
+                self.assertTrue(
+                    math.isclose(
+                        out["d_energy_mwh"][kind],
+                        base["d_energy_mwh"][kind],
+                        rel_tol=0.01,
+                        abs_tol=1e-9,
+                    ),
+                    f"{kind}: {out['d_energy_mwh'][kind]} != {base['d_energy_mwh'][kind]}",
+                )
         self.assertEqual(out["data_gaps"], [])
 
     def test_unsupported_step_is_annotated_and_falls_back_to_1h(self):

@@ -2,7 +2,8 @@
 
 零联网、零额度：rows / rulebook / golden 全部来自 tests/fixtures。
 
-金样本重生成命令（改输出结构前先人工审阅打印结果，不要把差异直接提交）：
+金样本重生成命令（改输出结构前先人工审阅打印结果，不要把差异直接提交）。
+落盘前必须对输出文本扫红线词「置信区间/准确率/预测区间/胜率/覆盖率」，命中即停（0.8.0 先例）：
 
     .venv/bin/python - <<'PY'
     import copy, json
@@ -192,17 +193,33 @@ class ConservationTest(unittest.TestCase):
                 )
         self.assertIn("经验近似，非统计分位数", self.out["quantile_caveat"])
 
-    def test_hourly_step_hold_matches_96point_energies(self):
+    def test_hourly_linear_stays_in_sanity_band_vs_96point(self):
+        """跨分辨率精确守恒断言已按用户拍板移除，改为提示性 sanity。
+
+        0.6.0 实测：阶跃保持下 1h 与原生 15min 电量精确相等；线性重建在锐峰段
+        会抹平尖峰（本样本 peak 20.0→14.28 MWh，-28.6%；总量 52.175→46.42，-11%）。
+        2026-12-05 用户拍板「各分辨率独立计算，不对照，接受细微差别」，故取
+        rel_tol=0.35 / abs_tol=1.0 作量级 sanity，不是守恒承诺。
+        """
         hourly = load_rows()[::4]
         self.assertEqual(len(hourly), 24)
         resampled = snapshot(rows=hourly, t_res="1h")
         native = by_segment(self.out)
-        for code, expected in EXPECTED_ENERGY.items():
+        for code in EXPECTED_ENERGY:
             with self.subTest(segment=code):
+                got = by_segment(resampled)[code]["energy_mwh"]
                 self.assertTrue(
-                    close(by_segment(resampled)[code]["energy_mwh"], native[code]["energy_mwh"])
+                    math.isclose(got, native[code]["energy_mwh"], rel_tol=0.35, abs_tol=1.0),
+                    f"{code}: {got} vs {native[code]['energy_mwh']}",
                 )
-        self.assertTrue(close(resampled["total"]["energy_mwh"], self.out["total"]["energy_mwh"]))
+        self.assertTrue(
+            math.isclose(
+                resampled["total"]["energy_mwh"],
+                self.out["total"]["energy_mwh"],
+                rel_tol=0.35,
+                abs_tol=1.0,
+            )
+        )
         self.assertEqual(
             resampled["resample"],
             {

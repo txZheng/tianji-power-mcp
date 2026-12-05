@@ -343,9 +343,10 @@ def build_trading_snapshot(
 ) -> dict:
     """纯函数：逐点数据 + 规则 → 96 点时段快照、风险 flags 与判据引用。
 
-    t_res="1h" 时先走 derive.resample_1h_to_15min（step_hold，电量守恒），
-    再在本地按 96 点粒度聚合；不发任何请求。dict 规则缺阈值段时记 rulebook_gaps，
-    不编造阈值。
+    t_res="1h" 时先走 derive.resample_1h_to_15min（默认 linear 插值重建，
+    各分辨率独立计算、不要求跨分辨率守恒，细微差别可接受），再在本地按 96 点
+    粒度聚合；不发任何请求。重建不是原生 15min 数据，标注由 data_gaps 显性给出。
+    dict 规则缺阈值段时记 rulebook_gaps，不编造阈值。
     """
     if t_res not in ("15min", "1h"):
         raise ValueError(f"t_res 只能是 15min 或 1h，收到 {t_res!r}")
