@@ -386,7 +386,7 @@ src/tianji_power_mcp/
   config.py     配置与凭据（环境变量 > .tjweather-rc）
   elements.py   要素注册表（ALL_FIELDS / 已授权 / 已拒 / 别名）
   client.py     /v2 客户端：一次取齐 + 投影、预算、缓存、要素剔除
-  derive.py     派生量：露点、风切变、轮毂风速、风力等级、降水相态；1h→15min 阶跃保持重采样
+  derive.py     派生量：露点、风切变、轮毂风速、风力等级、降水相态；1h→15min 线性插值重采样（step_hold 可选）
   daily.py      逐日汇总（自然日聚合 + 可选逐日理论电量）
   render.py     固版输出（profile 注册表 + 字节稳定成稿）
   rulebook.py   规则引擎（加载/校验/占位版 rules/shanxi；get_rulebook 零额度）

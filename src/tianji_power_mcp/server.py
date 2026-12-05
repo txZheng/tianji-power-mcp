@@ -155,8 +155,12 @@ def _known_t_res_allowed(client: Any) -> list[str] | None:
     return [str(item) for item in allowed]
 
 
+# 回退 reason 复用 derive 的标注口径，避免与 data_gap 措辞再次漂移
+_RESAMPLE_REASON_TAIL = derive.RESAMPLE_DATA_GAP.replace("上游未授权 15min，由 1h ", "已本地")
+
+
 def _resample_series(series: Any, *, reason: str):
-    """1h → 15min 阶跃保持；返回替换 rows 的副本与显性标注。"""
+    """1h → 15min 本地重采样（默认线性插值，step_hold 可选）；返回替换 rows 的副本与显性标注。"""
     rows = derive.resample_1h_to_15min(series.rows, method=derive.RESAMPLE_METHOD)
     resampled = copy.copy(series)
     resampled.rows = rows
@@ -190,19 +194,19 @@ def _series_for_resolution(client: Any, location: str, window: Window, t_res: st
         series = client.series_for_window(location, window, "1h")
         return _resample_series(
             series,
-            reason="能力申报 t_res_allowed 不含 15min，已本地阶跃保持重采样（未发 15min 请求）",
+            reason=f"能力申报 t_res_allowed 不含 15min，{_RESAMPLE_REASON_TAIL}（未发 15min 请求）",
         )
     # 能力未知：尝试 15min，遇 20010 再回退
     try:
         return client.series_for_window(location, window, want), None
     except (ResolutionDenied,) as exc:
         series = client.series_for_window(location, window, "1h")
-        return _resample_series(series, reason=f"15min 请求被拒（{exc}），已本地阶跃保持重采样")
+        return _resample_series(series, reason=f"15min 请求被拒（{exc}），{_RESAMPLE_REASON_TAIL}")
     except TianjiError as exc:
         if "20010" not in str(exc):
             raise
         series = client.series_for_window(location, window, "1h")
-        return _resample_series(series, reason=f"15min 请求被拒（{exc}），已本地阶跃保持重采样")
+        return _resample_series(series, reason=f"15min 请求被拒（{exc}），{_RESAMPLE_REASON_TAIL}")
 
 
 def _resample_gaps(note: dict | None, result: dict) -> dict | None:
@@ -392,7 +396,7 @@ def power_weather_hint(
     description=(
         "风电/光伏关心的关键要素逐时快照（含轮毂风速、露点、风力等级等派生量）。"
         "period 支持人话时段，留空则从现在起 hours 小时。"
-        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地线性重采样（step_hold 仍可选）并显式标注。"
     )
 )
 def wind_solar_snapshot(location: str, period: str = "", hours: int = 24, t_res: str = "1h") -> dict:
@@ -438,7 +442,7 @@ def wind_solar_snapshot(location: str, period: str = "", hours: int = 24, t_res:
         "切入/额定/切出、轮毂高度、容量、自定义 curve 均可指定；"
         "kind=pv 按辐照度×性能比×温度修正算光伏出力，pr/tilt_gain 可指定。"
         "t_res=15min 时按 15 分钟分辨率取数，能量按每行 0.25 小时累计（默认 1h）。"
-        "请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
+        "请求 15min 且订阅未授权时本地线性重采样（step_hold 仍可选）并显式标注。"
     )
 )
 def theoretical_power(
@@ -507,7 +511,7 @@ def theoretical_power(
         "（演示模型，非功率预测，参数口径同 theoretical_power）。"
         "period 支持人话时段（未来3天 / 明天 / 2026-12-01~2026-12-03），留空则从现在起 hours 小时。"
         "复用同一份缓存，同坐标的后续提问不额外消耗额度。"
-        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地线性重采样（step_hold 仍可选）并显式标注。"
     )
 )
 def daily_summary(
@@ -667,7 +671,7 @@ def render_report(
         "留空则从现在起 hours 小时。其他加工类工具会复用同一份缓存，**不需要**先调用本工具。"
         "fields 可选，用于投影列；limit>0 时只截断本次返回的行数。"
         "响应里的 api.coverage 说明数据相对请求窗口的覆盖情况，complete=false 时请把缺失小时数转述给用户。"
-        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地线性重采样（step_hold 仍可选）并显式标注。"
     )
 )
 def get_dataset(
@@ -775,7 +779,7 @@ def forecast_revision(
     description=(
         "按山西 96 点时段表聚合风光理论出力与电量，标注负电价/深谷高危窗口与晚高峰净负荷爬坡；"
         "规则为占位待核对，不可用于正式申报。独立新工具，零额外额度（复用缓存）。"
-        "默认 t_res=1h；请求 15min 且订阅未授权时本地阶跃保持重采样并显式标注。"
+        "默认 t_res=1h；请求 15min 且订阅未授权时本地线性重采样（step_hold 仍可选）并显式标注。"
     )
 )
 def trading_snapshot(

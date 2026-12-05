@@ -13,6 +13,7 @@
 - 测试：跨分辨率精确守恒/精确相等断言改为量级 sanity 或改锁新实测值（阈值按 0.6.0/本轮实测选定并注释「用户拍板接受细微差别」），纯函数自身断言仍严格；离线测试 350 → 361 项全绿（本工单 +6 项 linear 口径单测，其余来自同批并行工单），零网络零额度、真实请求 0 次；`trading_snapshot_golden.json` 按重生成命令复核（原生 15min 输入、字节不变、红线词扫描 CLEAN）
 - 本批不升版本号（保持 0.8.1）、不 push、不 tag，留待 0.8.2 发版工单统一收口
 - 查清 0.8.1 对话中 `get_history` 12 位 `timeStart/timeEnd` 被拒 code=10006 的根因并做最小修复：10 次真实历史调用的最小矩阵显示 10006 的 `detail=forecast time window is unavailable`，两订阅同参同样被拒（证伪「订阅路由差异」），同一锚点把窗口起点从 +4h/+6h/+8h 换成 +10h/+11h/+12h 即 200，换用前一日 08:00 锚点亦 200——根因是**时间窗早于该锚点的可用预报窗**。`history.py` 新增 `validate_time_window_availability()`：12 位时间窗早于 `baseTime+10h`（实测安全侧；边界在 +8h~+10h，+9h 因预算用尽未测）时本地 fail-fast（零请求、零额度），文案给出可用起点与替代锚点建议；路由层 `choose_subscription` 未改。`tests/test_history.py` +4 项；探针脚本扩展 `rc_*` 复测矩阵。离线 365 项全绿，不升版本号、不 push 不 tag；本轮 10 次真实调用绕过 `usage_history.jsonl`，控制台对账累计额外 +18（含前两轮探针 8 次）
+- `server.py` 回退 reason 与五处工具描述措辞随 linear 决议同步：reason 由「已本地阶跃保持重采样」改为复用 `derive.RESAMPLE_DATA_GAP` 派生的「已本地线性插值重采样（各分辨率独立计算，允许细微差别，不得当作原生 15min 数据）」；`_resample_series` docstring 与 `README.md`、`docs/CONVERSATION_TESTS.md` §1.3 异常示例中的旧「阶跃保持」措辞一并改为线性口径，`step_hold` 仅作可选方法。零真实请求、不升版本号、不 push 不 tag
 
 ## [0.8.1] - 2026-12-04
 
