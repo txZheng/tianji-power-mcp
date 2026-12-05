@@ -6,6 +6,8 @@
 
 ## [未发布]
 
+## [0.8.2] - 2026-12-05
+
 - 新增 `docs/CONVERSATION_TESTS.md`：对话回归测试集（LLM 客户端人工对话测试，与 unittest 并行），定义六字段用例格式与维护纪律，固化 0.8.1 首批 15 条用例（覆盖 11 个工具 + 额度对账）；本轮仅文档、零代码改动、零真实请求，不升版本号
 - 落实用户 2026-12-05 两项行为口径：`get_history` description / docstring 增补「口语化时间范围无法唯一确定起止时先向用户提问确认、不得自行推断补齐后出数」与「取数前先说明预计消耗（链接数 = 日期数 × 时次数）」；`forecast_revision` description 增补「空 Δ / 存在 `data_gaps` 时必须原样转述缺口、禁止自行计算或估算数值补位」（0.8.1 CT-011 模型编数的缓解）。同步 `tests/test_history_params.py` 描述断言与 `tests/test_tools_080.py` 新增描述守护；`docs/TRADING_DESIGN.md` §6.2 追加 2026-12-05 线性插值决议（保留 step_hold 原文痕迹）；`docs/CONVERSATION_TESTS.md` CT-005 linear 措辞、CT-011 补「自行计算 Δ」、CT-013 改「先问用户 + 自行推断出数判错」、§4 追加 description 口径同步纪律。零真实请求、不升版本号、不 push 不 tag
 - 15min 重采样默认方法由 `step_hold` 改为 `linear`（**覆盖 0.7.0 前置决议**，2026-12-05 用户拍板「各分辨率独立计算、不对照、接受细微差别」）：`derive.resample_1h_to_15min` 默认线性插值，连续数值字段按 0/0.25/0.5/0.75 插值、风向 `wd10m`/`wd100m` 等环形量保持阶跃、末行保持；显式 `method="step_hold"` 仍可用且行为不变，非法 method 仍 fail-fast
@@ -14,6 +16,7 @@
 - 本批不升版本号（保持 0.8.1）、不 push、不 tag，留待 0.8.2 发版工单统一收口
 - 查清 0.8.1 对话中 `get_history` 12 位 `timeStart/timeEnd` 被拒 code=10006 的根因并做最小修复：10 次真实历史调用的最小矩阵显示 10006 的 `detail=forecast time window is unavailable`，两订阅同参同样被拒（证伪「订阅路由差异」），同一锚点把窗口起点从 +4h/+6h/+8h 换成 +10h/+11h/+12h 即 200，换用前一日 08:00 锚点亦 200——根因是**时间窗早于该锚点的可用预报窗**。`history.py` 新增 `validate_time_window_availability()`：12 位时间窗早于 `baseTime+10h`（实测安全侧；边界在 +8h~+10h，+9h 因预算用尽未测）时本地 fail-fast（零请求、零额度），文案给出可用起点与替代锚点建议；路由层 `choose_subscription` 未改。`tests/test_history.py` +4 项；探针脚本扩展 `rc_*` 复测矩阵。离线 365 项全绿，不升版本号、不 push 不 tag；本轮 10 次真实调用绕过 `usage_history.jsonl`，控制台对账累计额外 +18（含前两轮探针 8 次）
 - `server.py` 回退 reason 与五处工具描述措辞随 linear 决议同步：reason 由「已本地阶跃保持重采样」改为复用 `derive.RESAMPLE_DATA_GAP` 派生的「已本地线性插值重采样（各分辨率独立计算，允许细微差别，不得当作原生 15min 数据）」；`_resample_series` docstring 与 `README.md`、`docs/CONVERSATION_TESTS.md` §1.3 异常示例中的旧「阶跃保持」措辞一并改为线性口径，`step_hold` 仅作可选方法。零真实请求、不升版本号、不 push 不 tag
+- 修复 `daily_summary` 的 `tp_sum_mm`：15min（step_hours=0.25）路径此前未把 tp 小时率乘步长，96 行日降水虚高 4 倍（实测 10.0 mm vs 正确 2.5 mm）；日级与 totals 均改为按 step_hours 换算，与 `rain_hours` 口径一致，1h 路径逐字不变；新增 tests/test_daily_tp.py 4 项离线回归（缺陷来源：0.8.1 实测对话发现）
 
 ## [0.8.1] - 2026-12-04
 
