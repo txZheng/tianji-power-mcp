@@ -53,6 +53,11 @@ MAX_FIELDS_PER_REQUEST = 20
 MAX_FULL_SPAN_DAYS = 10          # hist_sub_id2 单次查询跨度上限
 RUN_HOURS = (8, 20)              # baseTime 支持的北京时起报时次
 REQUIRED_TZ = 8                  # 历史套餐东八区（客户端前置校验）
+# 任务 082 实测（HANDOFF §9）：12 位 timeStart 早于「baseTime + 可用窗起点」时服务端回
+# code=10006 / detail="forecast time window is unavailable"，两订阅一致，与路由无关。
+# 锚点 2026120320 实测：起点 +4h/+6h/+8h 均 10006，+10h/+11h/+12h 均 200；
+# 边界落在 (+8h, +10h]（+9h 因 10 次真实调用预算用尽未测），取已验证安全的 +10h 作保守门槛。
+TIME_WINDOW_MIN_OFFSET_HOURS = 10
 
 # hist_sub_id：控制台 2026-12-04 实测授权的 9 个码。初始化清单，保留 20003 动态剔除兜底。
 PRIMARY_FIELDS: tuple[str, ...] = (
@@ -197,6 +202,35 @@ def validate_tz(tz: int) -> int:
     if value != REQUIRED_TZ:
         raise TianjiError(f"历史端点 tz 仅支持 {REQUIRED_TZ}，收到 {value!r}")
     return value
+
+
+def validate_time_window_availability(
+    anchor: datetime, time_start: str, time_end: str, base_time: str = ""
+) -> None:
+    """12 位时间窗早于锚点可用预报窗时本地 fail-fast（零请求、零额度）。
+
+    只对「12 位 yyyyMMddHHmm 且日历合法」的值生效；其它字符串保持原样透传
+    （工具层 server.get_history 已做格式校验，数据层不重复拦截）。
+    门槛取实测安全侧 baseTime+10h；错误文案给出可用起点与替代锚点建议。
+    """
+    earliest = anchor + timedelta(hours=TIME_WINDOW_MIN_OFFSET_HOURS)
+    earliest_text = earliest.strftime("%Y%m%d%H%M")
+    for label, value in (("time_start", time_start), ("time_end", time_end)):
+        text = str(value or "").strip()
+        if not re.fullmatch(r"\d{12}", text):
+            continue
+        try:
+            moment = datetime.strptime(text, "%Y%m%d%H%M").replace(tzinfo=CST)
+        except ValueError:
+            continue
+        if moment < earliest:
+            raise TianjiError(
+                f"{label}={text} 早于 baseTime={base_time or anchor.strftime('%Y%m%d%H')} "
+                f"的可用预报窗起点 {earliest_text}（baseTime+{TIME_WINDOW_MIN_OFFSET_HOURS}h）；"
+                "服务端会回 code=10006 / forecast time window is unavailable（两订阅一致）。"
+                "请改用能覆盖该时段的前一日起报锚点（如 2026120308），"
+                "或去掉时间过滤后本地筛选（HANDOFF §9）"
+            )
 
 
 def _canonical(code: str) -> str | None:
@@ -533,6 +567,7 @@ def series_for_history(
     t_res = validate_t_res(t_res)              # 两订阅均仅 1h，零请求
     validate_tz(tz)
     anchor = parse_base_time(base_time)
+    validate_time_window_availability(anchor, time_start, time_end, base_time)
     span = int(fcst_days)
     if span < 1:
         raise TianjiError(f"fcst_days 至少为 1，收到 {fcst_days!r}")

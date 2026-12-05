@@ -151,6 +151,57 @@ class ValidationTest(HistoryTestBase):
         self.assertNotIn("timeStart", params)
         self.assertNotIn("timeEnd", params)
 
+    def test_early_time_window_rejected_without_any_request(self):
+        """任务 082：10006 实为时间窗不可用，两订阅一致；早于 +10h 本地拦截。"""
+        for subscription in ("auto", "hist_sub_id", "hist_sub_id2"):
+            with self.subTest(subscription=subscription), self.assertRaises(TianjiError) as ctx:
+                self.fetch(
+                    base_time="2026120320", fcst_days=1, init_hours=[20],
+                    time_start="202612040000", time_end="202612040600",
+                    subscription=subscription,
+                )
+            text = str(ctx.exception)
+            self.assertIn("time_start=202612040000", text)
+            self.assertIn("baseTime+10h", text)
+            self.assertIn("10006", text)
+            self.assertIn("2026120308", text)  # 给出可用替代锚点
+            self.assert_zero_calls()
+
+    def test_time_window_offset_boundary(self):
+        """实测边界：+8h 拒、+10h 放（+9h 预算用尽未测，门槛取保守安全侧）。"""
+        with self.assertRaises(TianjiError):
+            self.fetch(
+                base_time="2026120320", fcst_days=1, init_hours=[20],
+                time_start="202612040400", time_end="202612041000",
+            )
+        self.assert_zero_calls()
+        self.fetch(
+            base_time="2026120320", fcst_days=1, init_hours=[20],
+            time_start="202612040600", time_end="202612041200",
+        )
+        params = self.transport.calls[0]["params"]
+        self.assertEqual(params["timeStart"], "202612040600")
+        self.assertEqual(params["timeEnd"], "202612041200")
+        self.assertEqual(params["subscriptionId"], "fake-hist-sub")  # 路由未改
+
+    def test_time_end_early_also_rejected(self):
+        with self.assertRaises(TianjiError) as ctx:
+            self.fetch(
+                base_time="2026120320", fcst_days=1, init_hours=[20],
+                time_start="", time_end="202612040000",
+            )
+        self.assertIn("time_end=202612040000", str(ctx.exception))
+        self.assert_zero_calls()
+
+    def test_safe_window_on_probe_anchor_still_passes_through(self):
+        self.fetch(
+            base_time="2026120308", fcst_days=1, init_hours=[8],
+            time_start="202612040000", time_end="202612040600",
+        )
+        params = self.transport.calls[0]["params"]
+        self.assertEqual(params["timeStart"], "202612040000")
+        self.assertEqual(params["timeEnd"], "202612040600")
+
 
 class WhitelistAndRoutingTest(HistoryTestBase):
     def test_primary_whitelist_is_nine_codes(self):

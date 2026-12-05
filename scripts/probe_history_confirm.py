@@ -8,9 +8,12 @@
     .venv/bin/python scripts/probe_history_confirm.py --yes --force   # 忽略已落盘结果重取
     .venv/bin/python scripts/probe_history_confirm.py --links time_minute_start,time_minute_both --budget 2 --yes
                                                                     # 本轮（task 081 probe-real-2）子集补测：仅 2 条新链接
+    .venv/bin/python scripts/probe_history_confirm.py --links rc_repro_conv,rc_conv_no_time,rc_conv_sub2 --budget 3 --yes
+                                                                     # task 082 口径冲突复测：只跑 rc_* 子集
 
-额度纪律（设计 3.5 / §9.5）：链接数 = 调用次数；网格总链接数 PROBE_BUDGET_LINKS = 8
-（原 6 条 + 本轮新增 2 条）。每条链接只发 1 次 GET /history/point，不重试、不拆链接、不取预报端点。
+额度纪律（设计 3.5 / §9.5）：链接数 = 调用次数；脚本硬上限 PROBE_BUDGET_LINKS = 8。
+task 082 复测矩阵 6 条在该上限内，本工单真实调用预算 ≤10 次（用户授权），由 --links 子集 + --budget 双重约束。
+每条链接只发 1 次 GET /history/point，不重试、不拆链接、不取预报端点。
 本轮新增 2 条的真实调用硬上限靠 --links 子集 + --budget 2 双重约束：待发数 > --budget 时整体中止（退出码 3），
 已落盘链接（原 6 条）一律读盘跳过，不重复真实请求。
 默认 dry-run 不读凭据、不联网；只有显式 --yes 才走 config/history 既有凭据发现机制。
@@ -78,16 +81,38 @@ TIME_FORMAT_CANDIDATES = (
 MINUTE_START = "202612040000"
 MINUTE_END = "202612040600"
 
+# task 082 口径冲突复测矩阵：对齐 0.8.1 对话里 code=10006 的真实参数（transcript msg19 tool7）。
+# 对话侧：server.get_history(location='112.5500,37.8700', start_date='2026-12-03',
+#   end_date='2026-12-03', init_hours=[20], t_res='1h',
+#   time_start='202612040000', time_end='202612040600')；fields 未传 → 默认 9 要素 →
+#   auto 路由 hist_sub_id；baseTime=2026120320，fcst_days=1，fcst_hours=0。
+# 探针侧 200（time_minute_both）：hist_sub_id2、单要素 t2m、baseTime=2026120308、
+#   fcst_hours=8、同样的 12 位 timeStart/timeEnd。两侧有 4 个变量不同，逐条隔离。
+CONV_FIELDS = history.PRIMARY_FIELDS          # 9 个粗要素（对话默认，auto → hist_sub_id）
+MIN_FIELDS = ("t2m",)                          # 探针已落盘的最小要素集
+CONV_BASE = "2026120320"                       # 对话 12-03 20 起报锚点
+PROBE_BASE = BASE_TIME                         # 2026120308，探针已落盘的 08 起报锚点
+LATER_START = "202612040800"                   # 时效假设：同为 12-04 但更晚的窗口 08~14
+LATER_END = "202612041400"
+BND6_START, BND6_END = "202612040200", "202612040800"   # 边界探测：锚点 +6h 起（02~08）
+BND8_START, BND8_END = "202612040400", "202612041000"   # 边界探测：锚点 +8h 起（04~10）
+BND10_START, BND10_END = "202612040600", "202612041200"  # 边界探测：锚点 +10h 起（06~12）
+BND11_START, BND11_END = "202612040700", "202612041300"  # 边界探测：锚点 +11h 起（07~13）
+RC_BUDGET = 6                                  # 复测矩阵链接数（两批：3 + 3，合计 ≤10 含旧探针 8）
+
 
 @dataclass(frozen=True)
 class Link:
     key: str
     item: str
     question: str
-    sub_key: str                         # hist_sub_id2 / real_sub_id
+    sub_key: str                         # hist_sub_id2 / real_sub_id / hist_sub_id
     fields: tuple[str, ...]
     time_start: str = ""
     time_end: str = ""
+    base_time: str = BASE_TIME           # task 082 复测可变锚点；旧链接保持 2026120308
+    fcst_hours: int = FCST_HOURS         # task 082 复测可变总时长；旧链接保持 8
+    loc: str = LOC                       # task 082 复测精确对齐对话坐标串
 
     def raw_name(self) -> str:
         return f"{self.key}.json"
@@ -125,6 +150,65 @@ LINKS: tuple[Link, ...] = (
     ),
 )
 
+# task 082 口径冲突复测矩阵（6 条），每条只变一个变量，按 --links 子集分批跑：
+#   rc_repro_conv / rc_conv_no_time / rc_conv_sub2  第一批（3 条，核心隔离）
+#   rc_probe_sub_id / rc_sub_id_later / rc_sub_id_fcst8  第二批（3 条，排混淆/时效）
+RECHECK_LINKS: tuple[Link, ...] = (
+    Link(
+        "rc_repro_conv", "§9 复测①", "对话同款参数 + 12 位 timeStart/timeEnd：复现 code=10006",
+        "hist_sub_id", CONV_FIELDS, MINUTE_START, MINUTE_END,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+    Link(
+        "rc_conv_no_time", "§9 复测②", "对话同款参数去掉 timeStart/timeEnd：若 200 则锁死「时间参数 × 该订阅」",
+        "hist_sub_id", CONV_FIELDS,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+    Link(
+        "rc_conv_sub2", "§9 复测③", "对话同款参数换 hist_sub_id2：若 200 则锁死订阅差异",
+        "hist_sub_id2", CONV_FIELDS, MINUTE_START, MINUTE_END,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+    Link(
+        "rc_probe_sub_id", "§9 复测④", "探针已 200 的参数仅换 hist_sub_id：隔离订阅（字段/锚点/fcst_hours 与探针一致）",
+        "hist_sub_id", MIN_FIELDS, MINUTE_START, MINUTE_END,
+        base_time=PROBE_BASE, fcst_hours=FCST_HOURS,
+    ),
+    Link(
+        "rc_sub_id_later", "§9 复测⑤", "时效假设：hist_sub_id 查更晚的 12-04 08~14 窗口（其余同复现）",
+        "hist_sub_id", CONV_FIELDS, LATER_START, LATER_END,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+    Link(
+        "rc_sub_id_fcst8", "§9 复测⑥", "隔离 fcst_hours：hist_sub_id + 对话字段/锚点，fcst_hours=8（其余同复现）",
+        "hist_sub_id", CONV_FIELDS, MINUTE_START, MINUTE_END,
+        base_time=CONV_BASE, fcst_hours=8, loc="112.5500,37.8700",
+    ),
+    # 边界补测（task 082 追加 2 条，累计 8 次真实调用）：锚点 2026120320，窗口起点 +6h / +8h。
+    Link(
+        "rc_boundary_06", "§9 边界⑦", "时效边界：窗口起点=锚点+6h（02~08），检验 +8h 门槛",
+        "hist_sub_id", CONV_FIELDS, BND6_START, BND6_END,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+    Link(
+        "rc_boundary_08", "§9 边界⑧", "时效边界：窗口起点=锚点+8h（04~10），检验 +8h 门槛",
+        "hist_sub_id", CONV_FIELDS, BND8_START, BND8_END,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+    Link(
+        "rc_boundary_10", "§9 边界⑨", "时效边界：窗口起点=锚点+10h（06~12）",
+        "hist_sub_id", CONV_FIELDS, BND10_START, BND10_END,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+    Link(
+        "rc_boundary_11", "§9 边界⑩", "时效边界：窗口起点=锚点+11h（07~13）",
+        "hist_sub_id", CONV_FIELDS, BND11_START, BND11_END,
+        base_time=CONV_BASE, fcst_hours=0, loc="112.5500,37.8700",
+    ),
+)
+
+ALL_LINKS: tuple[Link, ...] = LINKS + RECHECK_LINKS
+
 NOT_INCLUDED = (
     ("§9.5-剩余②", "hist_sub_id2 计费口径", "响应无计费字段，需控制台账单对账；不得从 data 推断"),
     ("§9.5-剩余③", "精确数据延迟/更新时间", "需不同墙钟时刻重复取样，超出本探针链接预算；用户口径已标注为非实测"),
@@ -141,10 +225,10 @@ def _params(link: Link, key: str, sub: str) -> dict[str, object]:
     params: dict[str, object] = {
         "key": key,
         "subscriptionId": sub,
-        "loc": LOC,
-        "baseTime": BASE_TIME,
+        "loc": link.loc,
+        "baseTime": link.base_time,
         "fcst_days": FCST_DAYS,
-        "fcst_hours": FCST_HOURS,
+        "fcst_hours": link.fcst_hours,
         "t_res": T_RES,
         "tz": TZ,
         "fields": ",".join(link.fields),
@@ -198,6 +282,15 @@ class _Capture:
 
 def _verdict(link: Link, payload: dict | None, error: str, baseline: dict | None) -> str:
     """只输出 确认 / 证伪 / 意外响应（及必要的关键字段形状），不做越界推断。"""
+    if link.key.startswith("rc_"):
+        # task 082 复测：只报事实（code / detail / 行数 / 首末时间），判读写入 HANDOFF。
+        code = payload.get("code") if payload else None
+        detail = (payload or {}).get("detail") or (payload or {}).get("message") or ""
+        if code != 200:
+            return f"非 200：code={code}，detail={detail}；{link.question}"
+        rows = ((payload or {}).get("data") or {}).get("data") or []
+        first, last = _time_bounds(rows)
+        return f"code=200，{len(rows)} 行，首={first}，末={last}；{link.question}"
     if payload is None or payload.get("code") != 200:
         if link.key == "time_base":
             return "意外响应：基线未拿到 data，其余格式对比失真"
@@ -277,6 +370,7 @@ def _shape(payload: dict | None) -> dict:
     units = data.get("units") if isinstance(data.get("units"), dict) else {}
     return {
         "code": payload.get("code"),
+        "detail": payload.get("detail") or payload.get("message") or "",
         "rows": len(rows),
         "first_time": _time_bounds(rows)[0] if rows else "",
         "last_time": _time_bounds(rows)[1] if rows else "",
@@ -409,7 +503,7 @@ def _select_links(raw: str) -> tuple[Link, ...]:
     if not raw.strip():
         return LINKS
     wanted = [name.strip() for name in raw.split(",") if name.strip()]
-    known = {link.key: link for link in LINKS}
+    known = {link.key: link for link in ALL_LINKS}
     unknown = [name for name in wanted if name not in known]
     if unknown:
         print(f"STOP：--links 含未知链接名 {unknown}；可用：{','.join(known)}")
