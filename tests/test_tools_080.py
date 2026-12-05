@@ -471,6 +471,13 @@ class ExistingToolGuardTest(unittest.TestCase):
             ],
         )
 
+    def test_forecast_revision_description_locks_gap_behavior(self):
+        tool = srv.server._tool_manager.get_tool("forecast_revision")
+        self.assertIn("零额度", tool.description)
+        self.assertIn("data_gaps", tool.description)
+        self.assertIn("原样转述", tool.description)
+        self.assertIn("禁止自行计算", tool.description)
+
 
 if __name__ == "__main__":
     unittest.main()

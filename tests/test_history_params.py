@@ -212,11 +212,17 @@ class GetHistoryParamsTest(unittest.TestCase):
         self.assertIn("yyyyMMddHHmm", doc)
         self.assertIn("闭区间", doc)
         self.assertNotIn("待联调确认", doc)
+        self.assertIn("先向用户提问确认", doc)
+        self.assertIn("不得自行推断", doc)
         tool = srv.server._tool_manager.get_tool("get_history")
-        self.assertIn("格式已实测", tool.description)
+        self.assertIn("12 位 yyyyMMddHHmm", tool.description)
         self.assertIn("闭区间含两端", tool.description)
         self.assertIn("非法值本地拒绝、不发请求", tool.description)
         self.assertNotIn("待联调确认", tool.description)
+        # 2026-12-05 口径：不确定口语时间先问用户、取数前先说明预计消耗
+        self.assertIn("先向用户提问确认", tool.description)
+        self.assertIn("不得自行推断", tool.description)
+        self.assertIn("预计消耗", tool.description)
 
 
 if __name__ == "__main__":

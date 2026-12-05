@@ -737,6 +737,7 @@ def get_dataset(
     description=(
         "零额度：本地对比最新起报与上一期起报快照，输出风速/辐照/理论电量 ΔMWh 与爬坡时刻漂移，"
         "包装为日内预期差信号。仅读本地快照目录，不发真实请求；无上一期快照时只报告缺口。"
+        "返回空 Δ / 存在 data_gaps 时必须原样转述 data_gaps 缺口，禁止自行计算或估算数值补位。"
     )
 )
 def forecast_revision(
@@ -876,7 +877,10 @@ def _validate_history_time_window(time_start: str, time_end: str) -> tuple[str, 
     description=(
         "历史气象数据取数：按日期区间与起报时次返回逐时行与覆盖情况，供回测与误差统计复用；"
         "两订阅自动路由，仅 t_res=1h；按链接调用次数计费（N 天 × M 时次），真实调用需按次授权。"
-        f"可选 time_start / time_end 原样透传为 timeStart / timeEnd，格式已实测为 {_HISTORY_TIME_HINT}，"
+        "取数前先说明预计消耗（链接数 = 日期数 × 起报时次数），再发真实请求。"
+        "口语化 / 不完整的时间范围若无法唯一确定起止（如只说「4 点以后」未给终点），"
+        "先向用户提问确认，不得自行推断补齐后出数。"
+        f"可选 time_start / time_end 原样透传为 timeStart / timeEnd，须为 {_HISTORY_TIME_HINT}，"
         "闭区间含两端 [timeStart, timeEnd]；默认空串不发送，非法值本地拒绝、不发请求。"
     )
 )
@@ -893,7 +897,9 @@ def get_history(
     time_end: str = "",
 ) -> dict:
     """time_start / time_end 按 12 位 yyyyMMddHHmm 本地校验后原样透传为 timeStart / timeEnd；
-    格式已实测（HANDOFF §9），窗口为闭区间含两端；默认空串不发送，非法值 fail-fast 不发请求。"""
+    格式已实测（HANDOFF §9），窗口为闭区间含两端；默认空串不发送，非法值 fail-fast 不发请求。
+    口语化 / 不完整的时间范围无法唯一确定起止时先向用户提问确认，不得自行推断补齐后出数；
+    取数前先说明预计消耗（链接数 = 日期数 × 起报时次数）。"""
     try:
         time_start, time_end = _validate_history_time_window(time_start, time_end)
         hours = history.normalize_init_hours(init_hours)
