@@ -184,13 +184,13 @@ def daily_summary(
                 "daylight_mean": _round(sum(lit) / len(lit), 0) if lit else None,
             },
             "daylight_hours": round(len(lit) * step, 2) if ssrd else None,
-            "tp_sum_mm": _round(sum(tp), 1) if tp else None,
+            "tp_sum_mm": _round(sum(tp) * step, 1) if tp else None,
             "rain_hours": round(sum(1 for value in tp if value >= 0.1) * step, 2) if tp else None,
             "pres_sum_mm": _round(sum(pres), 1) if pres else None,
         }
         if tp:
             tp_seen = True
-            tp_total += sum(tp)
+            tp_total += sum(tp) * step
 
         if want_wind:
             energy, zero, cut_out_h, peak, peak_time = _wind_hours(
