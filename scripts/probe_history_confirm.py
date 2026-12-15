@@ -9,7 +9,9 @@
     .venv/bin/python scripts/probe_history_confirm.py --links time_minute_start,time_minute_both --budget 2 --yes
                                                                     # 本轮（task 081 probe-real-2）子集补测：仅 2 条新链接
     .venv/bin/python scripts/probe_history_confirm.py --links rc_repro_conv,rc_conv_no_time,rc_conv_sub2 --budget 3 --yes
-                                                                     # task 082 口径冲突复测：只跑 rc_* 子集
+                                                                      # task 082 口径冲突复测：只跑 rc_* 子集
+    .venv/bin/python scripts/probe_history_confirm.py --links a08_s13h,a08_s14h --budget 2 --yes
+                                                                       # task 083：08 时锚点 start/end 共线探测（历史链接名保留；判读见 a08_disc_A/B/C/D）
 
 额度纪律（设计 3.5 / §9.5）：链接数 = 调用次数；脚本硬上限 PROBE_BUDGET_LINKS = 8。
 task 082 复测矩阵 6 条在该上限内，本工单真实调用预算 ≤10 次（用户授权），由 --links 子集 + --budget 双重约束。
@@ -41,6 +43,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest import mock
@@ -99,7 +102,6 @@ BND8_START, BND8_END = "202612040400", "202612041000"   # 边界探测：锚点 
 BND10_START, BND10_END = "202612040600", "202612041200"  # 边界探测：锚点 +10h 起（06~12）
 BND11_START, BND11_END = "202612040700", "202612041300"  # 边界探测：锚点 +11h 起（07~13）
 RC_BUDGET = 6                                  # 复测矩阵链接数（两批：3 + 3，合计 ≤10 含旧探针 8）
-
 
 @dataclass(frozen=True)
 class Link:
@@ -207,7 +209,80 @@ RECHECK_LINKS: tuple[Link, ...] = (
     ),
 )
 
-ALL_LINKS: tuple[Link, ...] = LINKS + RECHECK_LINKS
+# task 083 早期共线探测（2026-12-15）：主日期 2026121308、复核日期 2026121008，
+# 每条 9 要素 / hist_sub_id / fcst_hours=0，与失败对话 Q15 同形状，仅平移窗口。
+# 注意：这些链接把 start 与 end 同步平移（end=start+2h），start 与 end 完全共线；
+# 由此得出的「起点 +14h 边界」已被 a08_disc_A/B/C/D 判别实验证伪——真正约束是
+# timeEnd ≥ 链路锚点+16h。链接名保留作为历史探针资产，不再用于阈值判读。
+A08_MAIN_BASE = "2026121308"
+A08_VERIFY_BASE = "2026121008"
+A08_LOC = "112.5500,37.8700"
+
+
+def _a08_window(base: str, hours: int) -> tuple[str, str]:
+    """返回锚点 +N h 起的 12 位起点与 +2h 终点（闭区间）。"""
+    start = datetime.strptime(base, "%Y%m%d%H").replace(tzinfo=timezone.utc)
+    begin = start + timedelta(hours=hours)
+    return begin.strftime("%Y%m%d%H%M"), (begin + timedelta(hours=2)).strftime("%Y%m%d%H%M")
+
+
+A08_LINKS: tuple[Link, ...] = (
+    *(
+        Link(
+            f"a08_s{hours}h", "§9 边界（08 锚点）",
+            f"08 时锚点 {A08_MAIN_BASE}：start/end 同步平移到 +{hours}h/+{hours+2}h（共线探测，链接名保留）",
+            "hist_sub_id", CONV_FIELDS, *_a08_window(A08_MAIN_BASE, hours),
+            base_time=A08_MAIN_BASE, fcst_hours=0, loc=A08_LOC,
+        )
+        for hours in (11, 12, 13, 14, 15, 16)
+    ),
+    *(
+        Link(
+            f"a08_verify_s{hours}h", "§9 边界跨日期复核",
+            f"复核锚点 {A08_VERIFY_BASE}：start/end 同步平移到 +{hours}h/+{hours+2}h（共线探测）",
+            "hist_sub_id", CONV_FIELDS, *_a08_window(A08_VERIFY_BASE, hours),
+            base_time=A08_VERIFY_BASE, fcst_hours=0, loc=A08_LOC,
+        )
+        for hours in (13, 14)
+    ),
+    Link(
+        "a08_s14h_start_only", "§9 单边参数复核",
+        "08 时锚点 +14h 只传 timeStart（不带 timeEnd），确认起点单独是否同样可用",
+        "hist_sub_id", CONV_FIELDS, _a08_window(A08_MAIN_BASE, 14)[0], "",
+        base_time=A08_MAIN_BASE, fcst_hours=0, loc=A08_LOC,
+    ),
+)
+
+# task 083 判别实验（lead 2026-12-15 复核）：先前 a08_* 链接的 start/end 同步平移，
+# 「起点阈值」与「终点阈值」完全共线。追加 A/B/C/D 只改窗口形状，不共享 start+2h=end。
+A08_DISC_LINKS: tuple[Link, ...] = (
+    Link(
+        "a08_disc_A", "§9 判别实验 A",
+        "start=+10h（18:00）、end=+17h（次日 01:00）：start 早但 end 晚，检验终点约束",
+        "hist_sub_id", CONV_FIELDS, "202612131800", "202612140100",
+        base_time=A08_MAIN_BASE, fcst_hours=0, loc=A08_LOC,
+    ),
+    Link(
+        "a08_disc_B", "§9 判别实验 B",
+        "start=+14h（22:00）、end=+15h（23:00）：start 晚但 end 早，检验终点约束",
+        "hist_sub_id", CONV_FIELDS, "202612132200", "202612132300",
+        base_time=A08_MAIN_BASE, fcst_hours=0, loc=A08_LOC,
+    ),
+    Link(
+        "a08_disc_C", "§9 判别实验 C",
+        "start=+4h（12:00）、end=+17h（次日 01:00）：把起点压到最早数据附近，end 保持已成功值",
+        "hist_sub_id", CONV_FIELDS, "202612131200", "202612140100",
+        base_time=A08_MAIN_BASE, fcst_hours=0, loc=A08_LOC,
+    ),
+    Link(
+        "a08_disc_D", "§9 判别实验 D",
+        "start=+1h（09:00）、end=+18h（次日 02:00）：起点取历史首行，检验数据起点是否也可过滤",
+        "hist_sub_id", CONV_FIELDS, "202612130900", "202612140200",
+        base_time=A08_MAIN_BASE, fcst_hours=0, loc=A08_LOC,
+    ),
+)
+
+ALL_LINKS: tuple[Link, ...] = LINKS + RECHECK_LINKS + A08_LINKS + A08_DISC_LINKS
 
 NOT_INCLUDED = (
     ("§9.5-剩余②", "hist_sub_id2 计费口径", "响应无计费字段，需控制台账单对账；不得从 data 推断"),
@@ -282,8 +357,8 @@ class _Capture:
 
 def _verdict(link: Link, payload: dict | None, error: str, baseline: dict | None) -> str:
     """只输出 确认 / 证伪 / 意外响应（及必要的关键字段形状），不做越界推断。"""
-    if link.key.startswith("rc_"):
-        # task 082 复测：只报事实（code / detail / 行数 / 首末时间），判读写入 HANDOFF。
+    if link.key.startswith(("rc_", "a08_")):
+        # task 082/083 复测：只报事实（code / detail / 行数 / 首末时间），判读写入 HANDOFF。
         code = payload.get("code") if payload else None
         detail = (payload or {}).get("detail") or (payload or {}).get("message") or ""
         if code != 200:

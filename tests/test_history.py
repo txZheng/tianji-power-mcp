@@ -151,8 +151,8 @@ class ValidationTest(HistoryTestBase):
         self.assertNotIn("timeStart", params)
         self.assertNotIn("timeEnd", params)
 
-    def test_early_time_window_rejected_without_any_request(self):
-        """任务 082：10006 实为时间窗不可用，两订阅一致；早于 +10h 本地拦截。"""
+    def test_early_time_end_rejected_without_any_request(self):
+        """任务 082/083：10006 根因是 timeEnd 早于链路锚点 +16h，两订阅一致。"""
         for subscription in ("auto", "hist_sub_id", "hist_sub_id2"):
             with self.subTest(subscription=subscription), self.assertRaises(TianjiError) as ctx:
                 self.fetch(
@@ -161,18 +161,20 @@ class ValidationTest(HistoryTestBase):
                     subscription=subscription,
                 )
             text = str(ctx.exception)
-            self.assertIn("time_start=202612040000", text)
-            self.assertIn("baseTime+10h", text)
+            self.assertIn("time_end=202612040600", text)
+            self.assertIn("baseTime=2026120320", text)
+            self.assertIn("202612041200", text)
+            self.assertIn("baseTime+16h", text)
             self.assertIn("10006", text)
             self.assertIn("2026120308", text)  # 给出可用替代锚点
             self.assert_zero_calls()
 
-    def test_time_window_offset_boundary(self):
-        """实测边界：+8h 拒、+10h 放（+9h 预算用尽未测，门槛取保守安全侧）。"""
+    def test_time_end_offset_boundary(self):
+        """20 时锚点回归：终点 +14h 拒、+16h 放（起点相同）。"""
         with self.assertRaises(TianjiError):
             self.fetch(
                 base_time="2026120320", fcst_days=1, init_hours=[20],
-                time_start="202612040400", time_end="202612041000",
+                time_start="202612040600", time_end="202612041000",
             )
         self.assert_zero_calls()
         self.fetch(
@@ -184,7 +186,7 @@ class ValidationTest(HistoryTestBase):
         self.assertEqual(params["timeEnd"], "202612041200")
         self.assertEqual(params["subscriptionId"], "fake-hist-sub")  # 路由未改
 
-    def test_time_end_early_also_rejected(self):
+    def test_time_end_only_early_rejected(self):
         with self.assertRaises(TianjiError) as ctx:
             self.fetch(
                 base_time="2026120320", fcst_days=1, init_hours=[20],
@@ -192,6 +194,76 @@ class ValidationTest(HistoryTestBase):
             )
         self.assertIn("time_end=202612040000", str(ctx.exception))
         self.assert_zero_calls()
+
+    def test_eight_anchor_end_boundary_exact(self):
+        """任务 083 判别：end=+15h 拒（B）、end=+16h 放（a08_s14h）。"""
+        with self.assertRaises(TianjiError) as ctx:
+            self.fetch(
+                base_time="2026121308", fcst_days=1, init_hours=[8],
+                time_start="202612132200", time_end="202612132300",
+            )
+        text = str(ctx.exception)
+        self.assertIn("time_end=202612132300", text)
+        self.assertIn("baseTime=2026121308", text)
+        self.assertIn("202612140000", text)
+        self.assertIn("baseTime+16h", text)
+        self.assertIn("10006", text)
+        self.assert_zero_calls()
+
+        self.fetch(
+            base_time="2026121308", fcst_days=1, init_hours=[8],
+            time_start="202612132200", time_end="202612140000",
+        )
+        params = self.transport.calls[0]["params"]
+        self.assertEqual(params["timeStart"], "202612132200")
+        self.assertEqual(params["timeEnd"], "202612140000")
+
+    def test_early_time_start_is_not_locally_rejected(self):
+        """A/C/D 判别：start=+10h/+4h/+1h 只要 end≥+16h 即放行（无起点下界）。"""
+        cases = (
+            ("202612131800", "202612140100"),
+            ("202612131200", "202612140100"),
+            ("202612130900", "202612140200"),
+        )
+        for start, end in cases:
+            with self.subTest(start=start):
+                self.fetch(
+                    base_time="2026121308", fcst_days=1, init_hours=[8],
+                    time_start=start, time_end=end,
+                )
+        self.assertEqual(len(self.transport.calls), 3)
+        self.assertEqual(
+            [call["params"]["timeStart"] for call in self.transport.calls],
+            ["202612131800", "202612131200", "202612130900"],
+        )
+
+    def test_time_start_only_is_not_locally_rejected(self):
+        self.fetch(
+            base_time="2026121308", fcst_days=1, init_hours=[8],
+            time_start="202612130900",
+        )
+        params = self.transport.calls[0]["params"]
+        self.assertEqual(params["timeStart"], "202612130900")
+        self.assertNotIn("timeEnd", params)
+
+    def test_multi_init_hours_uses_strictest_link_end(self):
+        """多时次网格按最严格链接（20 时锚点 +16h）校验；只取 08 时同窗放行。"""
+        with self.assertRaises(TianjiError) as ctx:
+            self.fetch(
+                base_time="2026121308", fcst_days=1, init_hours=[8, 20],
+                time_start="202612131800", time_end="202612140000",
+            )
+        text = str(ctx.exception)
+        self.assertIn("baseTime=2026121320", text)
+        self.assertIn("202612141200", text)
+        self.assertIn("baseTime+16h", text)
+        self.assert_zero_calls()
+
+        self.fetch(
+            base_time="2026121308", fcst_days=1, init_hours=[8],
+            time_start="202612131800", time_end="202612140000",
+        )
+        self.assertEqual(self.transport.calls[0]["params"]["timeStart"], "202612131800")
 
     def test_safe_window_on_probe_anchor_still_passes_through(self):
         self.fetch(
