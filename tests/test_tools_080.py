@@ -311,6 +311,12 @@ class TradingSnapshotCacheTest(TempMixin, unittest.TestCase):
         srv.RULEBOOK_PATH, srv.RULEBOOK_TODAY = str(RULEBOOK), "2026-12-05"
         self.addCleanup(setattr, srv, "RULEBOOK_PATH", self.rb_path)
         self.addCleanup(setattr, srv, "RULEBOOK_TODAY", self.rb_today)
+        # 墙钟时间炸弹：server._window_for 调 parse_period 时不传 now，"明天"会按真实
+        # 今天解析（例如 2026-12-15 解析到 12-16），而 client/fixture 已固定在 NOW。
+        # 这里把时段解析同样钉在 NOW，"明天"恒为 2026-12-05，断言语义不变。
+        real_parse_period = srv.parse_period
+        srv.parse_period = lambda text, now=None: real_parse_period(text, now=NOW)
+        self.addCleanup(setattr, srv, "parse_period", real_parse_period)
 
     def test_second_call_hits_cache_with_zero_new_requests(self):
         with no_network():
