@@ -6,7 +6,10 @@
 
 ## [未发布]
 
+## [0.8.3] - 2026-12-15
+
 - docs: 对话回归测试集更新日期约定并新增 CT-016/CT-017
+- test: 固定 `trading_snapshot` 缓存测试（`tests/test_tools_080.py` 的 `TradingSnapshotCacheTest`）的日期基准——把 `server.parse_period` 钉在固定 `NOW`，使「明天」恒解析为 2026-12-05，消除墙钟时间随真实今天漂移导致缓存断言失效的时间炸弹；断言语义不变，零真实请求
 - fix(history): 修正历史时间窗本地校验——本轮 10 次真实历史调用（6 次共线探测 + A/B/C/D 4 次判别）证明 10006 的真实约束是 `timeEnd ≥ 链路锚点+16h`，`timeStart` 无本地下界：起点 +10h/+4h/+1h 配终点 ≥+16h 均 200，起点 +14h 配终点 +15h 仍 10006；此前「08 锚点起点 +14h / 20 锚点起点 +10h」系 start/end 同步平移造成共线的误判，已作废。`history.py` 以 `TIME_WINDOW_MIN_END_OFFSET_HOURS=16` 只校验 12 位且日历合法的 `time_end`（只传 `time_start` 不校验），按「日期 × init_hours」展开全部链接锚点取最严格可用终点（默认 [8,20] 时要求 ≥ 次日 12:00），修掉多时次网格只按首个时次校验的漏拦；错误文案改为终点口径并保留替代锚点/去掉时间过滤建议。`tests/test_history.py` 更新终点边界、起点无下界、单边参数、多时次严格校验测试；`scripts/probe_history_confirm.py` 保留 `a08_*`/`a08_disc_*` 探针资产并更正注释；`docs/CONVERSATION_TESTS.md` CT-012 改为 12-13 18:00–次日 00:00 共 7 行、CT-016 终点改为 `202612140000`、§3.3 同步。离线 365 → 369 项全绿（期间 `tests/test_tools_080.py` 的时效预存失败由并行工单 `541996d` 修复，本工单未越界改动该文件）。不升版本号、不 push、不 tag
 
 ## [0.8.2] - 2026-12-05
