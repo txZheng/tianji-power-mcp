@@ -6,6 +6,31 @@
 
 ## [未发布]
 
+## [0.9.0] - 2026-12-15
+
+### 规则调研（第二轮，只读、零真实 API 请求）
+
+- 第二轮只读规则调研完成：A 类 4 项按晋能源电力发〔2025〕260号《电力市场规则体系（V16.0）》现行公开文本内置为 **provisional**；V16.0 的 2026-04 修订（晋能源电力函〔2026〕142号）官方原文仍未取得（仅转载），**142 未复核风险保留**，未取得原文并双人复核前不得升 `official`。
+- 规则当前 `status=provisional`、`rulebook_version=shanxi-provisional-v2`、`content_hash=0538d9791c27`（文件字节 SHA-256 前 12 位）、`effective_date=2026-12-01`（占位，非官方发布日）。A 类取值：`time_segments.resolution_minutes=15` / `points_per_day=96`；`declaration.price_limits_yuan_per_mwh={min:0.0, max:1500.0}`（占位下限 −50 与官方冲突，已改 0）；`declaration.deadline="D-1 09:30"`（新能源场站 D-1 08:00 报次日 96 点功率预测曲线属另一主体与用途，另述）；`deviation.settlement_cycle="daily_clear_monthly_settle"`（批发日清月结，零售按月另述）。
+- **B 类**（按官方真实偏差 / 超额获利回收 / 偏差公式重构策略）经用户拍板**不纳入 0.9.0**，后续单开版本；C / internal / experience 字段（`point_map`、`segment_prices`、power / energy limits、`station.*`、`uncertainty.*`、`load_index.*`、`risk_flags.*`）保留占位并补标注。非 `official` 一律继续输出「占位规则，不可用于正式申报，须以交易中心正式规则为准」警示。规则变更明细见 `rules/shanxi/CHANGELOG.md`，与本节口径一致。
+
+### 新工程能力（离线、零真实 API 请求）
+
+- `rulebook.diff(old, new)`：逐字段比较输出 `[{field_path, old, new, placeholder_changed}]`；`*__source_notes` 旁注键不单独成条，仅用于判定 `placeholder_changed`，结果按 `field_path` 排序；只报变化，不判断对错。
+- `scripts/backtest.py` 新增离线 `compare_rulebooks(cases_path, old_rulebook_path, new_rulebook_path=None)` 与 CLI `--compare-with` / `--new-rulebook`；摘要字段 `affected_hours` / `declared_delta_mwh` / `exposure_delta_yuan`（方向 `new − old`；敞口取 `strategy.daily.total_exposure_estimate_yuan` 的 p50；电量按逐小时申报电量差值合计）。旧 `shanxi-placeholder-v1` → 新 `shanxi-provisional-v2` 的 fixture 摘要为 `periods=4, hours=10, affected_hours=0, declared_delta_mwh=0.0, exposure_delta_yuan=0.0`——`strategy` 实际使用的数值字段未变，不是对比失效；非零回归用改 `reference_price_value` 或 `lead_time` 验证。
+- `get_rulebook(market="shanxi", compare_with="")` 留空时默认输出不变；给定本地旧规则路径（JSON 直读；YAML 仅 PyYAML 可用时经构建期 convert，缺依赖报错提示转换）时新增 `rulebook_compare`（old/new 的 version / hash / status / path、`diff`、上述摘要），零额度、只读本地文件。
+- `derive.py` 新增 `hdd` / `cdd` / `apparent_temperature`（Steadman 经验式：`td = dew_point(t2m, rh2m)`，`e = 6.105*exp(17.27*td/(237.7+td))`，`AT = t2m + 0.33e − 0.70ws10m − 4.00`）；internal / experience 占位，非人体舒适度、非负荷预测；`t2m` / `rh2m` / `ws10m` 任一为 `None` 时返回 `None`，不静默补 0。
+- `trading_snapshot` 新增可选 `hdd_base_c` / `cdd_base_c`（显式入参 > `rulebook.load_index` > 默认 18 / 26）；`load_index` 为 12 键紧凑对象（`points` / `step_hours` / `hdd_base_c` / `cdd_base_c` / `hdd_mean_c` / `cdd_mean_c` / `hdd_degree_hours` / `cdd_degree_hours` / `apparent_temperature_c{mean,min,max}` / `placeholder` / `source` / `note`），fixture 默认 `points=96`、`step_hours=0.25`，25℃ 常量 HDD/CDD=0，override hdd=26/cdd=20 得 mean 1/5、degree_hours 24/120；body 中「负荷侧指数未实现」缺口改为该紧凑对象 + 内部占位 / 非官方 / 非负荷预测警示。ramp 算法仍由风光理论出力差值计算，`load_index` 仅作背景，`_RAMP_PROXY` 已更新；旧顶层键集合不变。
+
+### 测试与额度
+
+- 三处版本号 0.8.3 → 0.9.0；离线测试 369 → **389 项 OK**（含新 fixture：`rulebook_diff_summary.golden.json`、`backtest_rulebook_compare.golden.json`、`rulebook_shanxi_placeholder_v1.json`），全部金样本、`scripts/rulebook_to_json.py --check` 两副本一致、stdio 冒烟 11 工具 / 13 要素 / `calls_used=0` 均通过。
+- 真实天机 API 请求 **0 次**（全程离线 fixture / 零额度验证）；P10/P50/P90 为经验近似、非统计分位数，理论出力为演示模型，不声称功率预测精度；占位规则不可用于正式申报。
+
+### 风险与后续
+
+- `status=provisional` 而非 `official`：142 号官方原文未取得、A 类未双人复核，不可用于正式申报；B 类公式重构后续单开版本；基于历史预报−实测误差统计的分位数升级仍为**后续规划，本版未实现**。
+
 ## [0.8.3] - 2026-12-15
 
 - docs: 对话回归测试集更新日期约定并新增 CT-016/CT-017

@@ -20,6 +20,53 @@ def dew_point(t2m: float | None, rh2m: float | None) -> float | None:
     return b * gamma / (a - gamma)
 
 
+def _finite(value: object) -> float | None:
+    """数值且有限才返回 float；None/布尔/非数值/非有限一律 None，不静默变 0。"""
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def hdd(t2m: float | None, base: float = 18.0) -> float | None:
+    """供暖度日单时点增量（℃）：max(0, base - t2m)；缺测或非法输入返回 None。"""
+    temp, floor = _finite(t2m), _finite(base)
+    if temp is None or floor is None:
+        return None
+    return max(0.0, floor - temp)
+
+
+def cdd(t2m: float | None, base: float = 26.0) -> float | None:
+    """制冷度日单时点增量（℃）：max(0, t2m - base)；缺测或非法输入返回 None。"""
+    temp, floor = _finite(t2m), _finite(base)
+    if temp is None or floor is None:
+        return None
+    return max(0.0, temp - floor)
+
+
+def apparent_temperature(
+    t2m: float | None, rh2m: float | None, ws10m: float | None
+) -> float | None:
+    """Steadman 经验式体感温度（℃）：td=dew_point(t2m,rh2m)，
+    e=6.105*exp(17.27*td/(237.7+td))（hPa，由露点反推水汽压），
+    AT=t2m+0.33*e-0.70*ws10m-4.00；ws10m 单位 m/s。
+
+    无辐射与服装修正，仅作叙事辅助，不声称人体舒适度或负荷预测；属内部占位、
+    非官方规则（占位待核对）。任一输入缺测/非法/非有限返回 None。
+    """
+    temp, rh, ws = _finite(t2m), _finite(rh2m), _finite(ws10m)
+    if temp is None or rh is None or ws is None:
+        return None
+    try:
+        td = dew_point(temp, rh)
+    except (ValueError, ZeroDivisionError, OverflowError):
+        return None
+    if td is None or abs(237.7 + td) < 1e-9:
+        return None
+    vapor_pressure = 6.105 * math.exp(17.27 * td / (237.7 + td))
+    return temp + 0.33 * vapor_pressure - 0.70 * ws - 4.00
+
+
 def shear_alpha(ws10m: float | None, ws100m: float | None) -> float:
     """由 10m/100m 风速反算幂律指数，异常时退回 0.143（中性层结经验值）。"""
     if ws10m and ws100m and ws10m > 0.5 and ws100m > ws10m:

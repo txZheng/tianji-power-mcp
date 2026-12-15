@@ -128,7 +128,7 @@ L1 数据层   现有 7 工具 + client.py 取数缓存 + power/pv/daily/hints/d
 
 > **全要素订阅的数据地基（仅 `hist_sub_id2` 路由可用，控制台截图 2026-12-04）：** ①多层风廓线 `ws30m`~`ws170m`／`wd30m`~`wd170m`（约每 5m 一层）可用于 `derive.wind_at_height()` 轮毂风速外推误差的**直接校准**，是后续向偏差修正演进的关键数据（仅≤10 天窗口）；②`ddsf_ave`（散射）/`bdsf_ave`（直接）支持**真散射分离 POA 回测**，优于当前 `pv.py` 的 Erbs 经验分离与 `tilt_gain=1.0` 保守口径；③`dpt2m`/`t2m`/`rh2m` + `prei`/`pres` 可强化覆冰**组合代理**判据（用户口径：`prei` 为固态降水，与覆冰不等价）。
 
-**分位数口径的演进路径（历史 API 接入后）：** **0.7.0 首版仍为气象条件化经验近似**，不声称统计意义。历史 API 的端点／参数／分辨率／计费已按官方文档核对（3.5、9.5）；**待 3.5 的历史取数能力落地、且控制台确认已申请套餐包含可用的实测／再分析风速辐照要素后**，可升级为基于"历史预报 − 实测"误差统计的分位数，列入后续里程碑或 0.9.0 后规划。这是本设计向真实功率预测靠拢的**唯一合规路径**，即便升级，定位仍为**交易决策支持**，不声称预测精度、不自动下单。在升级完成前，不得把 P10/P50/P90 表述为"预测区间"或"置信区间"。
+**分位数口径的演进路径（历史 API 接入后）：** **0.7.0 首版仍为气象条件化经验近似**，不声称统计意义。历史 API 的端点／参数／分辨率／计费已按官方文档核对（3.5、9.5）；**待 3.5 的历史取数能力落地、且控制台确认已申请套餐包含可用的实测／再分析风速辐照要素后**，可升级为基于"历史预报 − 实测"误差统计的分位数，列入后续里程碑或 0.9.0 后规划。**0.9.0 收口状态：该升级仍是后续规划，本版未实现**（见 8.1）。这是本设计向真实功率预测靠拢的**唯一合规路径**，即便升级，定位仍为**交易决策支持**，不声称预测精度、不自动下单。在升级完成前，不得把 P10/P50/P90 表述为"预测区间"或"置信区间"。
 
 **第三步，套考核带：** 以申报电量 `Q_dec`（默认取 P50，可按风险偏好选 P10/P90，参数显式）为基准，按 rulebook `deviation.tolerance_band_pct`（**占位待核对**）算免考核区间 `[Q_dec×(1−b), Q_dec×(1+b)]`；逐时段判 P10/P50/P90 是否越带，越带电量 `= max(0, |Q_x−Q_dec| − b×Q_dec)`；超带电费按 rulebook 的结构化公式（系数占位）估算。
 
@@ -345,13 +345,13 @@ def get_history(
 
 见 3.2 的缓存改造说明。要点：现有失效策略（`client.py:370-371`）保证"最新"正确，方向 B 需要额外保留"上一期"作为对比基准；两者不冲突——主缓存仍按起报失效，归档快照只读不写。存储上限 N=2；`DISK_CACHE_MAX_AGE_SECONDS=86400`（`client.py:43`）对快照同样适用；不新增 API 调用。
 
-### 4.3 负荷侧指数（0.9.0，零新数据）
+### 4.3 负荷侧指数（0.9.0 已实现，零新数据）
 
 在 `derive.py` 增加纯函数（只用已授权 `t2m` / `rh2m` / `ws10m`）：
 
-- `hdd(t2m, base=18.0)`：`max(0, base − t2m)`；`cdd(t2m, base=26.0)`：`max(0, t2m − base)`。基准温度 **占位待核对**，写入 rulebook 并可在调用时覆盖。
-- `apparent_temperature(t2m, rh2m, ws10m)`：经验体感温度（含露点 `derive.dew_point()` 与风速项）；不含辐射与服装修正，**占位待核对**，只用于叙事辅助，不声称人体舒适度或负荷预测。
-- 按 96 点聚合为 `load_index`，供 `trading_snapshot` 的"晚高峰净负荷爬坡"标注使用（爬坡仍由风光理论出力差值计算，负荷指数只作背景）。
+- `hdd(t2m, base=18.0)`：`max(0, base − t2m)`；`cdd(t2m, base=26.0)`：`max(0, t2m − base)`。基准温度 **占位待核对**，已写入 rulebook 并可在 `trading_snapshot` 调用时覆盖。
+- `apparent_temperature(t2m, rh2m, ws10m)`：Steadman 经验式体感温度（℃）——`td = derive.dew_point(t2m, rh2m)`，`e = 6.105*exp(17.27*td/(237.7+td))`（由露点反推水汽压，hPa），`AT = t2m + 0.33*e − 0.70*ws10m − 4.00`；不含辐射与服装修正，**internal/experience 占位待核对**，只用于叙事辅助，不声称人体舒适度或负荷预测。三个入参任一为 `None` 时返回 `None`，不静默补 0。
+- 按 96 点聚合为 `load_index`，供 `trading_snapshot` 的"晚高峰净负荷爬坡"标注使用（爬坡仍由风光理论出力差值计算，负荷指数只作背景，`_RAMP_PROXY` 已同步）。`load_index` 为 12 键紧凑对象：`points` / `step_hours` / `hdd_base_c` / `cdd_base_c` / `hdd_mean_c` / `cdd_mean_c` / `hdd_degree_hours` / `cdd_degree_hours` / `apparent_temperature_c{mean,min,max}` / `placeholder` / `source` / `note`；度时 = Σ逐点值 × `step_hours`，fixture 默认 `points=96`、`step_hours=0.25`。基准温度优先级：显式入参 > `rulebook.load_index` > 默认 18 / 26；body 中原「负荷侧指数未实现」缺口改为该紧凑对象 + 内部占位 / 非官方 / 非负荷预测警示，旧顶层键集合不变。
 
 ### 4.4 依赖与文件格式（2026-12-04 已定口径）
 
@@ -591,12 +591,12 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 - **红线不变：** 线性插值重建的数据**不得用于跨分辨率守恒声称**，**不得当作原生 15min 数据**（延续 2026-12-04 的「插值重建」强制标注要求）；不声称功率预测精度（联动 1.2 红线）。
 - **实施归属：** `derive.py` / `trading.py` 的重采样实现与其测试由并行工单 `082-linear-resample` 负责；本工单只更新口径文档、工具描述与对话测试预期，不改动实现文件。
 
-### 6.3 政策漂移检测（0.9.0）
+### 6.3 政策漂移检测（0.9.0 已实现）
 
-- `rulebook.diff(old, new)` 逐字段比较，输出 `{field_path, old, new, placeholder_changed}`；只报变化，不判断对错。
-- 对同一 `backtest_cases.json`：分别用旧/新规则跑一遍 `strategy`，输出变化摘要——受影响的时段数、申报电量变化 MWh、敞口金额变化元。
-- 摘要进入 `get_rulebook` 的可选 `compare_with` 参数（零额度）与 CHANGELOG 的规则变更条目；成稿中不自动展示，避免干扰盘前简报的固定段序。
-- 用途：拿到官方文本替换占位规则后，量化"政策口径变化对本场站申报参考的影响"，这正是"占位规则不可用于正式申报"的补救路径。
+- `rulebook.diff(old, new)` 逐字段比较，输出 `[{field_path, old, new, placeholder_changed}]`；`*__source_notes` 旁注键不单独成条，只用于判定 `placeholder_changed`（旁注含 provisional / official / 占位依次归类，无旁注的字段继承顶层 `status`），结果按 `field_path` 排序；只报变化，不判断对错。
+- `scripts/backtest.py` 新增离线 `compare_rulebooks(cases_path, old_rulebook_path, new_rulebook_path=None)` 与 CLI `--compare-with` / `--new-rulebook`：对同一 `backtest_cases.json` 分别用旧 / 新规则跑一遍 `strategy`，摘要字段 `affected_hours` / `declared_delta_mwh` / `exposure_delta_yuan`（方向 `new − old`；敞口取 `strategy.daily.total_exposure_estimate_yuan` 的 p50；电量按逐小时申报电量差值合计）。旧 `shanxi-placeholder-v1` → 新 `shanxi-provisional-v2` 的 fixture 摘要为 `periods=4, hours=10, affected_hours=0, declared_delta_mwh=0.0, exposure_delta_yuan=0.0`——`strategy` 实际使用的数值字段未变，不是对比失效；非零回归用例通过改 `reference_price_value` 或 `lead_time` 验证。
+- 摘要进入 `get_rulebook` 的可选 `compare_with`（零额度）：留空时默认输出不变；给定本地旧规则路径（JSON 直读；YAML 仅 PyYAML 可用时经构建期 convert，缺依赖报错提示转换）时新增 `rulebook_compare`，含 old/new 的 version / hash / status / path、`diff` 与上述摘要；成稿中不自动展示，避免干扰盘前简报的固定段序。
+- 用途：拿到官方文本替换占位规则后，量化"政策口径变化对本场站申报参考的影响"，这正是"占位规则不可用于正式申报"的补救路径。**当前规则为 `provisional`、142 号官方原文未取得，diff / 对比摘要只描述口径变化，不构成政策事实或申报依据。**
 
 ## 7. 宣传点／卖点
 
@@ -619,8 +619,8 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 | **0.6.1~0.6.3** 补丁 | 规则随包分发与双副本一致性；bundle 包名去 scope；`get_capability.limits.t_res_allowed` 只报 `["1h"]`（15min 未授权） | 见 [CHANGELOG.md](../CHANGELOG.md)；既有 8 个工具签名与金样本不变 | — | ✅ 已完成 |
 | **0.7.0** 策略 | `strategy.py`：条件化 P10/P50/P90、考核带、敞口、判据引用（**首版仍为气象条件化经验近似**）；`render_report` 新 profile `day_ahead_trading_brief`（format_version=1）+ 金样本 | 离线 fixture 全链路；金样本 `render_day_ahead_trading_brief.golden.md`；校验 P10≤P50≤P90、判据引用完整、占位标注可见、经验近似口径可见 | 0～1 次 | ✅ 已完成（含前置决议 step_hold 重采样） |
 | **0.7.1** 格式 | `day_ahead_trading_brief` format_version 1→2：时段表标注各档时间范围、敞口三档并列 p10/p50/p90 | 金样本重生成；离线测试 216 → 222 项，unittest 全绿；`three_day_outlook` 与既有工具不动 | — | ✅ 已完成（时段标注 + 敞口三档并列，format_version 2） |
-| **0.8.0** 信号 | `forecast_revision`（零额度）；`trading_snapshot`（96 点时段聚合、负价/深谷、晚高峰爬坡）；`scripts/backtest.py` + `backtest_cases.json`（默认离线档）；**`get_history`（按官方文档规格实现；历史白名单按控制台已确认的 9 要素初始化；真实调用需按次授权）** | 两期起报 fixture 的 Δ 数值与缺快照分支；回测默认档离线零联网；`get_history` fixture 校验 `baseTime` 格式／`tz=8`／坐标范围／20 要素上限／链接数=日期×时次／**9 要素白名单映射（hist_sub_id，不发清单外要素）；hist_sub_id2 白名单见 3.5 对照表**／`limit`／缓存命中；碎云/覆冰代理回测按订阅路由（hist_sub_id 走 `ssrd` 代理；hist_sub_id2 ≤10 天窗口走真实 `cldt` 与组合代理，`prei` 按固态降水口径使用）；**粒度验收＝小时口径对账 + 96 点参考对比（插值重建标注）**；可选真实回测档落盘复用演练（默认不耗额度）；金样本锁定 | 0～1 次（常规预报核对）；**历史取数按链接次数计费（试用版 1000 次），真实回测单列为需用户按次授权** | 未开始 |
-| **0.9.0** 收口 | `rulebook.diff()` 政策漂移摘要；`derive.py` 的 HDD/CDD/体感温度；规则替换流程演练；将"基于历史预报−实测误差统计的分位数升级"列入后续规划（2.3，不在本版实现） | 全量离线测试 + 全部金样本通过；diff 摘要金样本；文档与三处版本号一致；升级路径在文档中明示且未声称已实现 | ≤1 次；**四阶段常规真实请求合计 ≤3 次** | 未开始 |
+| **0.8.0** 信号 | `forecast_revision`（零额度）；`trading_snapshot`（96 点时段聚合、负价/深谷、晚高峰爬坡）；`scripts/backtest.py` + `backtest_cases.json`（默认离线档）；**`get_history`（按官方文档规格实现；历史白名单按控制台已确认的 9 要素初始化；真实调用需按次授权）** | 两期起报 fixture 的 Δ 数值与缺快照分支；回测默认档离线零联网；`get_history` fixture 校验 `baseTime` 格式／`tz=8`／坐标范围／20 要素上限／链接数=日期×时次／**9 要素白名单映射（hist_sub_id，不发清单外要素）；hist_sub_id2 白名单见 3.5 对照表**／`limit`／缓存命中；碎云/覆冰代理回测按订阅路由（hist_sub_id 走 `ssrd` 代理；hist_sub_id2 ≤10 天窗口走真实 `cldt` 与组合代理，`prei` 按固态降水口径使用）；**粒度验收＝小时口径对账 + 96 点参考对比（插值重建标注）**；可选真实回测档落盘复用演练（默认不耗额度）；金样本锁定 | 0～1 次（常规预报核对）；**历史取数按链接次数计费（试用版 1000 次），真实回测单列为需用户按次授权** | ✅ 已完成（据 HANDOFF §十一；0.8.x 共 11 工具） |
+| **0.9.0** 收口 | 第二轮只读规则调研（142 号官方原文仍未取得；A 类按 V16.0 晋能源电力发〔2025〕260号 provisional 内置；B 类官方超额获利回收 / 偏差公式重构经用户拍板不纳入 0.9.0，后续单开版本；C / internal / experience 保留占位并标注）；`rulebook.diff()` 政策漂移摘要 + `get_rulebook(compare_with)` + `scripts/backtest.py --compare-with` 离线回测对比；`derive.py` 的 HDD / CDD / Steadman 体感 + `trading_snapshot.load_index` 与基准覆盖；规则替换流程演练；将"基于历史预报−实测误差统计的分位数升级"列入后续规划（2.3，本版未实现） | 离线测试 369 → 389 项全绿 + 全部金样本通过；diff 摘要 / 回测 compare 金样本；`scripts/rulebook_to_json.py --check` 两副本一致；stdio 冒烟 11 工具 / `calls_used=0`；文档与三处版本号一致（0.9.0）；升级路径在文档中明示且未声称已实现 | 0 次（全程离线 fixture；四阶段常规真实请求合计 ≤3 次的上限不变） | ✅ 已完成（2026-12-15；`provisional` 非 `official`，142 未取得） |
 
 **`get_history` 排期（0.8.0）与理由：** ①其历史缓存键／长期落盘与 0.6.0 已完成的快照归档同属 `client.py` 状态层改造，连续施工成本低；②6.2 的可选真实历史回测档与 0.8.0 的 backtest harness 同版集成，避免跨版本返工；③0.9.0 留给政策漂移与收口。**官方规格与控制台 9 要素授权清单均已核对（3.5/9.5），历史专用白名单不再是硬阻塞项：按 9 要素初始化并保留 `20003` 动态剔除兜底；覆冰按组合代理回测、仅 hist_sub_id2 路径可行（9.1）。仅 9.5 列出的待确认项共 6 项（timeStart/End 格式、hist_sub_id2 计费口径等；分辨率/key 共用性/fcst_hours 语义均已实测确认，15min 对两订阅均排除）待确认，确认前只做 fixture 与占位映射。**
 
@@ -628,7 +628,7 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 
 ### 8.2 版本纪律（沿用既有，不新造）
 
-- 一个版本号写三处：`pyproject.toml:7`、`src/tianji_power_mcp/__init__.py:6`、`dsh-bundles/tianji-power/package.json:3`；变更记录在 `CHANGELOG.md`；发布打 git tag；发布后跑运行目录 `promote.sh`（默认不杀进程，`HANDOFF.md:113`）。
+- 一个版本号写三处：`pyproject.toml:7`、`src/tianji_power_mcp/__init__.py:8`、`dsh-bundles/tianji-power/package.json:3`；变更记录在 `CHANGELOG.md`；发布打 git tag；发布后跑运行目录 `promote.sh`（默认不杀进程，`HANDOFF.md:113`）。
 - 成稿格式变更额外升 `format_version` + 重做金样本 + CHANGELOG 记一笔（`render.py:6`、`CHANGELOG.md:41`）。
 - 规则文件变更不升 MCP 版本，只升 `rulebook_version` 并写 `rules/shanxi/CHANGELOG.md`。
 - 新增代码必须离线可测：禁止在离线测试里触发 `TianjiClient` 的真实取数；沿用 `tests/fixtures/sample.json`（山西 `112.55,37.87`，24 行）与 92 项离线测试的 fixture 体系。
@@ -651,10 +651,14 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 
 > **规则调研为独立工期，由用户另行安排；在此之前，本节与附录 C 的占位值仅作 schema 与演示口径，不是政策事实，不得进入正式申报。** 2026-12-04 拍板仅确认"调研另排工期"，并未提供官方文本或真实数值；占位值保持不变。
 
+**2026-12-15 更新（第二轮只读规则调研后，0.9.0 现状；不推翻上方历史结论）：** 规则文件当前 `status=provisional`、`rulebook_version=shanxi-provisional-v2`、`content_hash=0538d9791c27`、`effective_date=2026-12-01`（占位、非官方发布日）。A 类 4 项按晋能源电力发〔2025〕260号《电力市场规则体系（V16.0）》现行公开文本 provisional 写入：15 分钟 / 96 点；现货申报价 0–1500 元/MWh（占位下限 −50 与官方冲突，已改 0）；日前申报截止 `D-1 09:30`（新能源场站 D-1 08:00 报次日 96 点功率预测曲线属另一主体与用途，另述）；结算周期 `daily_clear_monthly_settle`（批发日清月结；零售按月另述）。**晋能源电力函〔2026〕142号（V16.0 2026-04 修订）官方原文仍未取得、未复核，142 未复核风险保留；A 类未双人复核前不得升 `official`。** B 类（按官方真实偏差 / 超额获利回收 / 偏差公式重构策略）经用户拍板不纳入 0.9.0，后续单开版本；C / internal / experience 字段保留占位并标注。上方 5.2 的 YAML 示例与附录 C 的旧占位值保留作 schema / 历史记录，当前生效值以 `rules/shanxi/rulebook.json`（及 `rules/shanxi/CHANGELOG.md`）为准；非 `official` 输出一律保留「占位规则，不可用于正式申报」警示。
+
 - **数据边界（非缺陷，2026-12-04 控制台确认，按订阅区分）：** `hist_sub_id`（9 要素白名单）不含 `prei`/`pres`/`dpt2m` 与四个云量码，其下**云量／固态降水／覆冰代理均不可回测**，碎云判据改用 `ssrd` 时序变率代理（2.3、6.2）；`hist_sub_id2`（全要素，单次查询跨度 ≤10 天窗口）下可用真实 `cldt` 与覆冰**组合代理**回测（`dpt2m`/`t2m`/`rh2m` + `prei`/`pres`，标 `proxy: true`）。**直接覆冰证据（液态水含量／冻雨／冰厚）任何订阅都没有**，永远无法回测直接覆冰。`prei` 为**固态降水、不等价于覆冰**（用户口径 2026-12-04；控制台标签「降冰量」语义待官方文档核实）。这是上游授权范围的数据边界，不是模型缺陷或漏实现；输出中应显式标注该边界，禁止用预报侧要素回填历史侧。
 - **风险：** 5.2 的时段划分、考核带宽 ±5%、申报截止 D-1 10:30、报价上下限等全部是占位值；若被当作政策事实使用，可能导致错误申报。
 - **缓解：** ①每个字段带「占位规则，待核对」`source`；②输出同时出现 `status: placeholder` 与"不可用于正式申报"警示；③附录 C 的待核对清单明确字段／渠道／责任人；④`get_rulebook` 与成稿均展示 source；⑤校验规则第 5/6 条强制 official 必须有官方文本来源。
 - **拿到官方文本后的替换流程：** 下载山西电力交易中心平台（现货实施细则／考核细则／结算细则类）正式文件 → 在 `source` 填文件标题、发布日期、URL 或存档路径 → 逐字段替换占位值并更新对应 `source_notes` → `status` 由 `placeholder` 升 `provisional`（双人复核后再升 `official`）→ 更新 `effective_date` → 递增 `rulebook_version` → 跑 6.3 的 diff 输出变化摘要 → 更新受影响金样本与 `rules/shanxi/CHANGELOG.md` → 视是否改代码决定升不升 MCP 版本。**在 `status=official` 之前，任何输出都不得去掉占位警示。**
+
+**0.9.0 离线替换演练（零真实请求、零额度，不升 `official`）：** 旧规则 fixture `tests/fixtures/rulebook_shanxi_placeholder_v1.json`，新规则为当前随包 `shanxi-provisional-v2`：①`rulebook.diff(old, new)` 看字段级变化（`field_path` / `old` / `new` / `placeholder_changed`）；②`get_rulebook(market="shanxi", compare_with="tests/fixtures/rulebook_shanxi_placeholder_v1.json")` 看零额度 `rulebook_compare`（本地路径，JSON 直读）；③`.venv/bin/python scripts/backtest.py --compare-with tests/fixtures/rulebook_shanxi_placeholder_v1.json`（新规则默认当前随包，可用 `--new-rulebook` 指定）看 `affected_hours` / `declared_delta_mwh` / `exposure_delta_yuan`。旧 → 新 fixture 摘要为 `periods=4, hours=10, affected_hours=0, declared_delta_mwh=0.0, exposure_delta_yuan=0.0`，因 `strategy` 实际使用的数值字段未变，不是对比失效。演练只量化口径变化，不替代官方文本与双人复核。
 
 ### 9.2 方法风险：经验区间不是统计分位数
 
@@ -776,7 +780,8 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 | 回测与金样本（6.2、8.1） | `tests/fixtures/sample.json`、`tests/test_offline.py`（92 项）、`CHANGELOG.md:41` | 默认离线 fixture + 可选真实历史档（`get_history`），按数据来源分组；不混算 |
 | 定位文案同步（8.1） | `__init__.py:1-4`、`server.py:1-4`、README.md | 0.6.0 验收项；保留"不声称功率预测精度"红线 |
 | 政策漂移（6.3） | `rules/shanxi/CHANGELOG.md`（拟建） | `rulebook.diff()` 纯函数；不进成稿固定段 |
-| 版本与发布（8.2） | `pyproject.toml:7`、`__init__.py:6`、bundle `package.json:3`、`CHANGELOG.md:5`、`HANDOFF.md:113` | 纪律原样沿用 |
+| 版本与发布（8.2） | `pyproject.toml:7`、`__init__.py:8`、bundle `package.json:3`、`CHANGELOG.md:5`、`HANDOFF.md:113` | 纪律原样沿用 |
+| 规则 provisional 化与负荷侧指数（4.3、6.3、9.1） | `rulebook.py`（`diff`）、`server.py`（`get_rulebook.compare_with`）、`derive.py`（HDD/CDD/体感）、`trading.py`（`load_index` / 基准覆盖）、`scripts/backtest.py`（`--compare-with`） | 0.9.0 已实现；142 号官方原文未取得、B 类不纳入，保留占位警示 |
 
 ## 附录 B：术语表
 
@@ -797,7 +802,7 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 
 ## 附录 C：山西占位值待核对清单
 
-> **规则调研为独立工期，由用户另行安排；在此之前占位值仅作 schema 与演示口径，不是政策事实，不得用于正式申报。** 全部为**占位待核对**；核对渠道建议：山西电力交易中心平台现货实施细则／考核细则／结算细则类文件，以及省发改委／能源局、国家能源局山西监管办公开文件。
+> **规则调研为独立工期，由用户另行安排；在此之前占位值仅作 schema 与演示口径，不是政策事实，不得用于正式申报。** 全部为**占位待核对**；核对渠道建议：山西电力交易中心平台现货实施细则／考核细则／结算细则类文件，以及省发改委／能源局、国家能源局山西监管办公开文件。**2026-12-15 更新：A 类 4 项已按 V16.0 公开文本 provisional 化（见 9.1）；下表保留首轮占位值作历史记录，当前生效值以 `rules/shanxi/rulebook.json` / `rules/shanxi/CHANGELOG.md` 为准；142 号官方原文未取得、B 类不纳入 0.9.0。**
 
 | # | 字段（5.2 路径） | 占位值 | 核对要点 | 来源渠道（建议） |
 |---|---|---|---|---|
@@ -821,4 +826,3 @@ disclaimer: "理论出力为演示模型，非功率预测；申报参考基于�
 | 18 | `effective_date` | 2026-12-01 | 规则生效日期（占位，非官方发布日） | 官方文件发布日期 |
 
 > 清单中任何一项在拿到官方文本并双人复核前，都不得把 `status` 改为 `official`，也不得在成稿中去掉占位警示。
-

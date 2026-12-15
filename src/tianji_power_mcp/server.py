@@ -38,6 +38,10 @@ RULEBOOK_TODAY: str | None = None
 ZERO_QUOTA_API = {"calls_used": 0, "calls_total": 0, "cache_hit": False, "mode": "local_rulebook"}
 SNAPSHOT_API = {"calls_used": 0, "calls_total": 0, "cache_hit": True, "mode": "local_snapshot"}
 _PLACEHOLDER_GAP = "规则为占位，待核对"
+_PROVISIONAL_GAP = (
+    "规则为 provisional（A 类按 V16.0 官方文本，其余 internal/experience 占位；"
+    "142号未复核），不可用于正式申报"
+)
 _PLACEHOLDER_DISCLAIMER = (
     "占位规则，不可用于正式申报；理论出力为演示模型，非功率预测，不声称预测精度"
 )
@@ -312,11 +316,64 @@ def _collect_source_notes(data: dict[str, Any], prefix: str = "") -> dict[str, A
     return notes
 
 
+def _yaml_available() -> bool:
+    """运行环境是否可导入 PyYAML；不写入运行时依赖。"""
+    try:
+        import yaml  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _compare_path(value: str) -> Path:
+    """compare_with 接受绝对路径或仓库相对路径；只读本地文件。"""
+    target = Path(value)
+    return target if target.is_absolute() else rulebook.REPO_ROOT / target
+
+
+def _load_compare_rulebook(target: Path, today: str | None) -> rulebook.Rulebook:
+    """本地旧规则：JSON 直接加载；YAML 仅在 PyYAML 可用时经构建期转换逻辑读取。"""
+    if not target.is_file():
+        raise rulebook.RulebookError(f"compare_with 规则文件不存在：{target}")
+    if target.suffix.lower() in (".yaml", ".yml"):
+        if not _yaml_available():
+            raise rulebook.RulebookError(
+                "compare_with 指向 YAML，但运行环境没有 PyYAML；"
+                "请先运行 scripts/rulebook_to_json.py 生成 JSON 后传 JSON 路径"
+            )
+        import importlib.util
+        import tempfile
+
+        script = rulebook.REPO_ROOT / "scripts" / "rulebook_to_json.py"
+        spec = importlib.util.spec_from_file_location("_rulebook_to_json", script)
+        if spec is None or spec.loader is None:
+            raise rulebook.RulebookError(f"构建期转换脚本不可用：{script}")
+        converter = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(converter)
+            rendered = converter.convert(target)
+        except (SystemExit, OSError, ValueError) as exc:
+            raise rulebook.RulebookError(f"YAML 转换失败：{exc}") from exc
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rulebook.json"
+            path.write_text(rendered, encoding="utf-8")
+            return rulebook.load("shanxi", path=path, today=today)
+    return rulebook.load("shanxi", path=target, today=today)
+
+
 @server.tool(
-    description="查看当前生效的规则版本、96 点时段表、申报与考核参数及 source 标注。占位规则，不可用于正式申报。零额度。"
+    description=(
+        "查看当前生效的规则版本、96 点时段表、申报与考核参数及 source 标注。"
+        "compare_with 可传本地旧规则 JSON 文件路径，零额度返回规则差异摘要；"
+        "占位规则，不可用于正式申报。零额度。"
+    )
 )
-def get_rulebook(market: str = "shanxi") -> dict:
-    """只读本地 rulebook.json：零额度、不创建客户端、不发任何请求。"""
+def get_rulebook(market: str = "shanxi", compare_with: str = "") -> dict:
+    """只读本地 rulebook.json：零额度、不创建客户端、不发任何请求。
+
+    compare_with 为本地旧规则文件路径（JSON 直接读；YAML 依赖构建期转换逻辑），
+    给定时在成功响应中额外返回 rulebook_compare；留空时默认输出与金样本完全一致。
+    """
     try:
         rb = rulebook.load(market, path=RULEBOOK_PATH, today=RULEBOOK_TODAY)
     except (rulebook.RulebookError, OSError, TypeError, ValueError) as exc:
@@ -334,28 +391,72 @@ def get_rulebook(market: str = "shanxi") -> dict:
         return result
 
     data = rb.data
-    gaps = [_PLACEHOLDER_GAP] if data.get("status") == "placeholder" else []
+    gaps = []
+    if data.get("status") == "placeholder":
+        gaps.append(_PLACEHOLDER_GAP)
+    elif data.get("status") != "official":
+        gaps.append(_PROVISIONAL_GAP)
     gaps.extend(rb.rulebook_gaps)
+    extra: dict[str, Any] = {
+        "source": data.get("source") or SOURCE,
+        "disclaimer": data.get("disclaimer") or _PLACEHOLDER_DISCLAIMER,
+        "rulebook_version": rb.rulebook_version,
+        "content_hash": rb.content_hash,
+        "effective_date": rb.effective_date,
+        "status": data.get("status"),
+        "time_segments": data.get("time_segments", {}),
+        "declaration": data.get("declaration", {}),
+        "deviation": data.get("deviation", {}),
+        "station": data.get("station", {}),
+        "uncertainty": data.get("uncertainty", {}),
+        "source_notes": _collect_source_notes(data),
+        "rulebook_gaps": gaps,
+        "load_errors": [],
+    }
+    if compare_with:
+        try:
+            old_rb = _load_compare_rulebook(_compare_path(compare_with), RULEBOOK_TODAY)
+        except (rulebook.RulebookError, OSError, ValueError) as exc:
+            result = _error(exc)
+            result.update(
+                {
+                    "source": "本地规则文件（占位待核对）",
+                    "hint": (
+                        "compare_with 仅接受本地旧规则文件：JSON 可直接读取；"
+                        "YAML 需先运行 scripts/rulebook_to_json.py 生成 JSON。"
+                        "零额度，不发任何请求。"
+                    ),
+                    "market": market,
+                    "supported_markets": list(rulebook.SUPPORTED_MARKETS),
+                    "load_errors": [str(exc)],
+                    "rulebook_gaps": [_PLACEHOLDER_GAP, "规则对比失败"],
+                }
+            )
+            return result
+        changes = rulebook.diff(old_rb, rb)
+        extra["rulebook_compare"] = {
+            "old": {
+                "version": old_rb.rulebook_version,
+                "hash": old_rb.content_hash,
+                "status": str(old_rb.data.get("status") or ""),
+                "path": str(old_rb.source_path),
+            },
+            "new": {
+                "version": rb.rulebook_version,
+                "hash": rb.content_hash,
+                "status": str(data.get("status") or ""),
+            },
+            "diff": changes,
+            "summary": {
+                "changes": len(changes),
+                "placeholder_changed": sum(1 for item in changes if item["placeholder_changed"]),
+            },
+        }
     return _envelope(
         rb.to_dict(),
         None,
         api=dict(ZERO_QUOTA_API),
-        extra={
-            "source": data.get("source") or SOURCE,
-            "disclaimer": data.get("disclaimer") or _PLACEHOLDER_DISCLAIMER,
-            "rulebook_version": rb.rulebook_version,
-            "content_hash": rb.content_hash,
-            "effective_date": rb.effective_date,
-            "status": data.get("status"),
-            "time_segments": data.get("time_segments", {}),
-            "declaration": data.get("declaration", {}),
-            "deviation": data.get("deviation", {}),
-            "station": data.get("station", {}),
-            "uncertainty": data.get("uncertainty", {}),
-            "source_notes": _collect_source_notes(data),
-            "rulebook_gaps": gaps,
-            "load_errors": [],
-        },
+        extra=extra,
     )
 
 
@@ -779,6 +880,9 @@ def forecast_revision(
     description=(
         "按山西 96 点时段表聚合风光理论出力与电量，标注负电价/深谷高危窗口与晚高峰净负荷爬坡；"
         "规则为占位待核对，不可用于正式申报。独立新工具，零额外额度（复用缓存）。"
+        "load_index 为 96 点 HDD/CDD/体感温度紧凑汇总，基准温度与 Steadman 经验式为内部占位、"
+        "非官方规则、非负荷预测，仅叙事辅助（占位待核对）；晚高峰爬坡仍由风光理论出力差值计算。"
+        "hdd_base_c/cdd_base_c 可覆盖规则基准温度（默认依次为 18/26℃，规则缺失或非数值记 gap 回退默认）。"
         "默认 t_res=1h；请求 15min 且订阅未授权时本地线性重采样（step_hold 仍可选）并显式标注。"
     )
 )
@@ -792,6 +896,8 @@ def trading_snapshot(
     hub_height: float = 100.0,
     curve: list[list[float]] | None = None,
     rulebook_version: str = "",
+    hdd_base_c: float | None = None,
+    cdd_base_c: float | None = None,
 ) -> dict:
     try:
         rb = rulebook.load("shanxi", path=RULEBOOK_PATH, today=RULEBOOK_TODAY)
@@ -823,6 +929,8 @@ def trading_snapshot(
             hub_height=hub_height,
             curve=curve,
             t_res=effective,
+            hdd_base_c=hdd_base_c,
+            cdd_base_c=cdd_base_c,
         )
     except (ValueError, TianjiError) as exc:
         return _error(exc)

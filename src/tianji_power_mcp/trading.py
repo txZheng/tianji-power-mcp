@@ -7,14 +7,17 @@ flags、判据引用与缺口声明；工具层接线由后续工单负责。
 口径红线：
 - P10/P50/P90 复用 strategy.py 的「气象条件化经验带宽」，非统计分位数；
 - 负电价/深谷/晚高峰爬坡 flags 全部由 rulebook 占位阈值 + 本地数据计算；
-- 负荷侧指数未实现（0.9.0），输出 load_index: None 并显性记 rulebook_gaps；
-- 晚高峰无净负荷数据，以风光理论出力最陡下降作占位替代并显式标注。
+- load_index 由 96 点 t2m/rh2m/ws10m 派生的 HDD/CDD/体感温度紧凑汇总，基准温度与
+  Steadman 经验式为内部占位、非官方规则、非负荷预测，仅叙事辅助（占位待核对）；
+- 晚高峰无净负荷数据，仍以风光理论出力最陡下降作占位替代；load_index 只作背景，
+  不替代净负荷爬坡。
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any
 
@@ -23,6 +26,9 @@ from .derive import (
     RESAMPLE_DATA_GAP,
     RESAMPLE_METHOD,
     RESAMPLE_SOURCE,
+    apparent_temperature,
+    cdd,
+    hdd,
     parse_iso_datetime,
     resample_1h_to_15min,
     wind_at_height,
@@ -37,7 +43,19 @@ _QUANTILES = ("p10", "p50", "p90")
 _DEEP_VALLEY = "deep_valley"
 _STEP_HOURS = 0.25
 _POINTS_PER_DAY = 96
-_RAMP_PROXY = "负荷侧指数未实现（0.9.0），以风光理论出力最陡下降替代净负荷爬坡；占位规则"
+_RAMP_PROXY = (
+    "load_index 仅作背景、不替代净负荷爬坡；无净负荷实测，仍以风光理论出力最陡下降"
+    "作占位替代；占位规则"
+)
+_LOAD_INDEX_SOURCE = (
+    "internal/experience 占位待核对：load_index 基准温度与 Steadman 体感经验式均为"
+    "内部占位，非官方规则、非负荷预测"
+)
+_LOAD_INDEX_NOTE = (
+    "96 点均值与度时累计=Σ逐点值×step_hours；HDD/CDD 由逐点 t2m 与基准温度之差算得，"
+    "体感温度为 Steadman 经验式（由露点反推水汽压），无辐射与服装修正，仅叙事辅助，"
+    "不声称人体舒适度或负荷预测；基准温度与系数占位待核对"
+)
 _NEGATIVE_RULE = "risk_flags.negative_price_window.price_below_yuan_per_mwh"
 _DEEP_RULE = "risk_flags.deep_valley_high_risk"
 _RAMP_RULE = "risk_flags.evening_ramp_window"
@@ -62,6 +80,90 @@ def _num(value: Any, default: float = 0.0) -> float:
 def _add_gap(gaps: list[str], text: str) -> None:
     if text not in gaps:
         gaps.append(text)
+
+
+def _finite_base(value: Any, name: str) -> float | None:
+    """显式基准温度：None 表示未覆盖；布尔/非数值/非有限 fail-fast。"""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} 须为有限数值或 None，收到 {value!r}")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{name} 须为有限数值或 None，收到 {value!r}")
+    return number
+
+
+def _rulebook_base(config: Any, name: str, default: float, gaps: list[str]) -> float:
+    """规则基准温度：仅接受数值且有限；缺字段/非法记 rulebook_gap 并回退默认值，不造阈值。"""
+    raw = config.get(name) if isinstance(config, dict) else None
+    if (
+        isinstance(raw, bool)
+        or not isinstance(raw, (int, float))
+        or not math.isfinite(float(raw))
+    ):
+        _add_gap(
+            gaps,
+            f"load_index.{name} 缺失或非数值，回退默认 {default:.1f}℃（占位待核对）",
+        )
+        return default
+    return float(raw)
+
+
+def _mean(values: list[float]) -> float | None:
+    return _r(sum(values) / len(values)) if values else None
+
+
+def _load_index(
+    points: list[dict[str, Any]],
+    *,
+    hdd_base: float,
+    cdd_base: float,
+    gaps: list[str],
+) -> dict[str, Any]:
+    """按 96 点聚合负荷侧派生量；缺测点不补 0，只用有效点计算并记 data_gap。"""
+    hdd_values = [hdd(row.get("t2m"), base=hdd_base) for row in points]
+    cdd_values = [cdd(row.get("t2m"), base=cdd_base) for row in points]
+    apparent_values = [
+        apparent_temperature(row.get("t2m"), row.get("rh2m"), row.get("ws10m"))
+        for row in points
+    ]
+    hdd_ok = [value for value in hdd_values if value is not None]
+    cdd_ok = [value for value in cdd_values if value is not None]
+    apparent_ok = [value for value in apparent_values if value is not None]
+    if len(hdd_ok) != len(points):
+        _add_gap(
+            gaps,
+            "load_index.hdd_mean_c/hdd_degree_hours：部分点 t2m 缺测，仅用有效点计算，未用 0 补位",
+        )
+    if len(cdd_ok) != len(points):
+        _add_gap(
+            gaps,
+            "load_index.cdd_mean_c/cdd_degree_hours：部分点 t2m 缺测，仅用有效点计算，未用 0 补位",
+        )
+    if len(apparent_ok) != len(points):
+        _add_gap(
+            gaps,
+            "load_index.apparent_temperature_c：部分点 t2m/rh2m/ws10m 缺测，仅用有效点计算，未用 0 补位",
+        )
+    return {
+        "points": len(points),
+        "step_hours": _STEP_HOURS,
+        "hdd_base_c": _r(hdd_base),
+        "cdd_base_c": _r(cdd_base),
+        "hdd_mean_c": _mean(hdd_ok),
+        "cdd_mean_c": _mean(cdd_ok),
+        "hdd_degree_hours": _r(sum(hdd_ok) * _STEP_HOURS) if hdd_ok else None,
+        "cdd_degree_hours": _r(sum(cdd_ok) * _STEP_HOURS) if cdd_ok else None,
+        "apparent_temperature_c": {
+            "mean": _mean(apparent_ok),
+            "min": _r(min(apparent_ok)) if apparent_ok else None,
+            "max": _r(max(apparent_ok)) if apparent_ok else None,
+        },
+        "placeholder": True,
+        "source": _LOAD_INDEX_SOURCE,
+        "note": _LOAD_INDEX_NOTE,
+    }
 
 
 def _parse_time(stamp: Any):
@@ -340,6 +442,8 @@ def build_trading_snapshot(
     hub_height: float = 100.0,
     curve: list | None = None,
     t_res: str = "15min",
+    hdd_base_c: float | None = None,
+    cdd_base_c: float | None = None,
 ) -> dict:
     """纯函数：逐点数据 + 规则 → 96 点时段快照、风险 flags 与判据引用。
 
@@ -347,6 +451,8 @@ def build_trading_snapshot(
     各分辨率独立计算、不要求跨分辨率守恒，细微差别可接受），再在本地按 96 点
     粒度聚合；不发任何请求。重建不是原生 15min 数据，标注由 data_gaps 显性给出。
     dict 规则缺阈值段时记 rulebook_gaps，不编造阈值。
+    load_index 基准温度优先级：显式入参 > rulebook.load_index > 函数默认 18/26；
+    显式入参非有限/非数值 fail-fast，规则缺字段或非法记 gap 后回退默认值。
     """
     if t_res not in ("15min", "1h"):
         raise ValueError(f"t_res 只能是 15min 或 1h，收到 {t_res!r}")
@@ -532,7 +638,30 @@ def build_trading_snapshot(
             )
         )
 
-    _add_gap(rulebook_gaps, "负荷侧指数未实现（排期 0.9.0）")
+    # load_index：基准温度 显式入参 > rulebook.load_index > 函数默认；缺测不补 0。
+    explicit_hdd = _finite_base(hdd_base_c, "hdd_base_c")
+    explicit_cdd = _finite_base(cdd_base_c, "cdd_base_c")
+    load_config = data.get("load_index")
+    effective_hdd = (
+        explicit_hdd
+        if explicit_hdd is not None
+        else _rulebook_base(load_config, "hdd_base_c", 18.0, rulebook_gaps)
+    )
+    effective_cdd = (
+        explicit_cdd
+        if explicit_cdd is not None
+        else _rulebook_base(load_config, "cdd_base_c", 26.0, rulebook_gaps)
+    )
+    _add_gap(
+        rulebook_gaps,
+        "load_index 基准/体感经验式为内部占位，非官方规则、非负荷预测（占位待核对）",
+    )
+    load_index = _load_index(
+        points,
+        hdd_base=effective_hdd,
+        cdd_base=effective_cdd,
+        gaps=data_gaps,
+    )
     data_gaps.extend(str(item) for item in strategy_out["data_gaps"])
     rulebook_gaps.extend(str(item) for item in strategy_out["rulebook_gaps"])
     seen: set[str] = set()
@@ -562,7 +691,7 @@ def build_trading_snapshot(
         "rulebook_version": view.rulebook_version,
         "content_hash": view.content_hash,
         "content_hash_basis": view.hash_basis,
-        "load_index": None,
+        "load_index": load_index,
         "data_gaps": data_gaps,
         "rulebook_gaps": rulebook_gaps,
         "disclaimer": _disclaimer(data),

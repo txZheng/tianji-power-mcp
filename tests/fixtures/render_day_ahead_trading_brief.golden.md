@@ -19,8 +19,8 @@
 - 电量：风电 365 MWh，光伏 53.2482 MWh，P50 合计 418.248 MWh
 
 规则依据：
-- rulebook_version：shanxi-placeholder-v1
-- content_hash：549a87441545
+- rulebook_version：shanxi-provisional-v2
+- content_hash：0538d9791c27
 - effective_date：2026-12-01
 - 判据引用（rule=value ｜ 占位 ｜ 来源 ｜ 触发次数）：
   - uncertainty.steep_segment_factor=0.12 ｜ 占位规则，待核对 ｜ 来源：占位规则，待核对 ｜ 触发 0 次（cut_in < hub_ws < rated 的逐行触发次数）

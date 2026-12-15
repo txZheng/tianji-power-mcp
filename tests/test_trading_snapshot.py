@@ -276,7 +276,8 @@ class FlagsTest(unittest.TestCase):
         self.assertTrue(close(flag["delta_mw"], -5.0))
         self.assertEqual(flag["window"], "17:00-21:00")
         self.assertTrue(close(flag["shift_alert_minutes"], 30.0))
-        self.assertIn("0.9.0", flag["proxy"])
+        self.assertIn("load_index", flag["proxy"])
+        self.assertNotIn("负荷侧指数未实现", flag["proxy"])
         self.assertIn("占位", flag["proxy"])
         self.assertTrue(flag["placeholder"])
 
@@ -354,12 +355,90 @@ class MetadataAndPurityTest(unittest.TestCase):
         self.assertEqual(out["segments"], self.out["segments"])
         self.assertEqual(out["flags"], self.out["flags"])
 
-    def test_load_index_and_disclaimer(self):
-        self.assertIsNone(self.out["load_index"])
-        self.assertTrue(any("负荷侧指数未实现" in gap for gap in self.out["rulebook_gaps"]))
-        self.assertTrue(any("0.9.0" in gap for gap in self.out["rulebook_gaps"]))
+    def test_load_index_shape_values_and_disclaimer(self):
+        li = self.out["load_index"]
+        self.assertIsInstance(li, dict)
+        self.assertEqual(set(li), {
+            "points", "step_hours", "hdd_base_c", "cdd_base_c",
+            "hdd_mean_c", "cdd_mean_c", "hdd_degree_hours", "cdd_degree_hours",
+            "apparent_temperature_c", "placeholder", "source", "note",
+        })
+        self.assertEqual(li["points"], 96)
+        self.assertEqual(li["step_hours"], 0.25)
+        self.assertEqual(li["hdd_base_c"], 18.0)
+        self.assertEqual(li["cdd_base_c"], 26.0)
+        # fixture t2m=25℃，默认基准下 HDD/CDD 均为 0（真实 0，非缺测补位）
+        self.assertEqual(li["hdd_mean_c"], 0.0)
+        self.assertEqual(li["cdd_mean_c"], 0.0)
+        self.assertEqual(li["hdd_degree_hours"], 0.0)
+        self.assertEqual(li["cdd_degree_hours"], 0.0)
+        at = li["apparent_temperature_c"]
+        self.assertEqual(set(at), {"mean", "min", "max"})
+        # 60 点 ws10m=2（AT=24.814331378...）+ 36 点 ws10m=12（AT=17.814331378...）
+        self.assertAlmostEqual(at["min"], 17.8143313780775, places=6)
+        self.assertAlmostEqual(at["max"], 24.8143313780775, places=6)
+        self.assertAlmostEqual(at["mean"], 22.1893313780775, places=6)
+        self.assertTrue(li["placeholder"])
+        self.assertIn("非负荷预测", li["source"])
+        self.assertIn("占位待核对", li["source"])
+        self.assertIn("Steadman", li["note"])
+        self.assertIn("step_hours", li["note"])
+        self.assertTrue(any("load_index" in gap and "非官方规则" in gap for gap in self.out["rulebook_gaps"]))
+        self.assertFalse(any("负荷侧指数未实现" in gap for gap in self.out["rulebook_gaps"]))
+        text = json.dumps(li, ensure_ascii=False)
+        for redline in ("置信区间", "覆盖率", "准确率", "预测区间", "胜率"):
+            self.assertNotIn(redline, text)
         self.assertIn("占位规则，不可用于正式申报", self.out["disclaimer"])
         self.assertIn("非功率预测", self.out["disclaimer"])
+
+    def test_load_index_base_override_nonzero(self):
+        li = snapshot(hdd_base_c=26.0, cdd_base_c=20.0)["load_index"]
+        self.assertEqual(li["hdd_base_c"], 26.0)
+        self.assertEqual(li["cdd_base_c"], 20.0)
+        self.assertEqual(li["hdd_mean_c"], 1.0)
+        self.assertEqual(li["cdd_mean_c"], 5.0)
+        self.assertTrue(close(li["hdd_degree_hours"], 24.0))
+        self.assertTrue(close(li["cdd_degree_hours"], 120.0))
+
+    def test_load_index_rulebook_bases_and_missing_fallback(self):
+        rb = rule_dict()
+        rb["load_index"]["hdd_base_c"] = 26.0
+        rb["load_index"].pop("cdd_base_c")
+        out = snapshot(rb=rb)
+        li = out["load_index"]
+        self.assertEqual(li["hdd_base_c"], 26.0)
+        self.assertEqual(li["cdd_base_c"], 26.0)  # 函数默认，不是 rulebook 造数
+        self.assertTrue(any("load_index.cdd_base_c" in gap for gap in out["rulebook_gaps"]))
+
+    def test_load_index_missing_values_are_gaps_not_zero_filled(self):
+        rows = load_rows()
+        rows[0]["t2m"] = None
+        rows[1]["rh2m"] = None
+        rows[2]["ws10m"] = None
+        out = snapshot(rows=rows, hdd_base_c=26.0, cdd_base_c=20.0)
+        li = out["load_index"]
+        self.assertEqual(li["hdd_mean_c"], 1.0)
+        self.assertEqual(li["cdd_mean_c"], 5.0)
+        self.assertTrue(any("未用 0 补位" in gap for gap in out["data_gaps"]))
+
+        empty = load_rows()
+        for row in empty:
+            row["t2m"] = None
+        out2 = snapshot(rows=empty)
+        li2 = out2["load_index"]
+        for key in ("hdd_mean_c", "cdd_mean_c", "hdd_degree_hours", "cdd_degree_hours"):
+            self.assertIsNone(li2[key], key)
+        for key in ("mean", "min", "max"):
+            self.assertIsNone(li2["apparent_temperature_c"][key], key)
+        self.assertTrue(any("未用 0 补位" in gap for gap in out2["data_gaps"]))
+
+    def test_load_index_rejects_invalid_explicit_base(self):
+        for bad in (True, "26", float("nan"), float("inf")):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    snapshot(hdd_base_c=bad)
+                with self.assertRaises(ValueError):
+                    snapshot(cdd_base_c=bad)
 
     def test_purity_and_no_input_mutation(self):
         rows, rb = load_rows(), rule_dict()

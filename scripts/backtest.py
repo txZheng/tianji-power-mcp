@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,16 @@ LIMITS = [
 DISCLAIMER = (
     "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，"
     "须以交易中心正式规则为准。回测电费为估算非结算值，仅描述该样本上的计算结果。"
+)
+COMPARE_LIMITS = LIMITS + [
+    "规则对比的差值方向统一为 new - old；只量化该样本上的口径变化，不判断规则对错",
+    "对比模式对每期显式使用旧/新规则文件，不读 case.rulebook_files 映射，也不回填当前规则",
+]
+COMPARE_DISCLAIMER = DISCLAIMER + "规则对比不判断规则对错，也不声称策略有效性。"
+# 逐小时输出中受规则影响、需要计入「受影响时段数」的字段（元数据不参与比较）。
+AFFECTED_HOURLY_FIELDS = (
+    "p10_mwh", "p50_mwh", "p90_mwh", "declared_mwh", "band_lower_mwh",
+    "band_upper_mwh", "excess_mwh", "charge_yuan", "baseline_charge_yuan",
 )
 
 
@@ -331,6 +342,137 @@ def evaluate(cases_path: str | Path = DEFAULT_CASES) -> dict[str, Any]:
     }
 
 
+def _compare_path(path: str | Path) -> Path:
+    """仓库相对路径或绝对路径 → 实际路径；不访问网络、不读取凭据。"""
+    target = Path(path)
+    return target if target.is_absolute() else ROOT / target
+
+
+def _rel_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _load_compare_rulebook(path: str | Path, as_of: str, label: str) -> rulebook.Rulebook:
+    target = _compare_path(path)
+    if not target.is_file():
+        raise FileNotFoundError(f"{label}规则文件不存在：{target}")
+    try:
+        return rulebook.load("shanxi", path=target, today=as_of)
+    except (rulebook.RulebookError, OSError, ValueError) as exc:
+        raise ValueError(f"{label}规则文件加载失败：{exc}") from exc
+
+
+def _close(a: Any, b: Any) -> bool:
+    """浮点容差比较，避免四舍五入尾差造成的伪变化。"""
+    if isinstance(a, (int, float)) and not isinstance(a, bool) and isinstance(b, (int, float)) and not isinstance(b, bool):
+        return math.isclose(float(a), float(b), rel_tol=0.0, abs_tol=1e-9)
+    return a == b
+
+
+def compare_rulebooks(
+    cases_path: str | Path,
+    old_rulebook_path: str | Path,
+    new_rulebook_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """同一 backtest_cases.json 分别用旧/新规则跑 strategy，输出确定性对比摘要。
+
+    差值方向统一 ``new - old``：``declared_delta_mwh`` 为逐小时申报电量差值合计，
+    ``exposure_delta_yuan`` 为各期 strategy.daily.total_exposure_estimate_yuan
+    （p50 中性档）差值合计。纯离线：只读本地 case 与规则文件，不创建客户端、
+    不调用任何 API；不修改 case 文件、规则文件或 strategy 公式。
+    """
+    path = _compare_path(cases_path)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    as_of = str(document.get("as_of") or "2026-12-05")
+    new_target = rulebook.DEFAULT_PATH if new_rulebook_path is None else new_rulebook_path
+    old_rb = _load_compare_rulebook(old_rulebook_path, as_of, "旧")
+    new_rb = _load_compare_rulebook(new_target, as_of, "新")
+
+    def describe(rb: rulebook.Rulebook, requested: str | Path) -> dict[str, Any]:
+        return {
+            "path": _rel_path(_compare_path(requested)),
+            "version": rb.rulebook_version,
+            "hash": rb.content_hash,
+            "status": str(rb.data.get("status") or ""),
+            "effective_date": rb.effective_date,
+        }
+
+    cases_out: list[dict[str, Any]] = []
+    periods = affected_periods = affected_hours = hours = 0
+    declared_total = exposure_total = 0.0
+    for case in document.get("cases") or []:
+        periods_out: list[dict[str, Any]] = []
+        for period in case.get("periods") or []:
+            before = run_period(case, period, old_rb, as_of)
+            after = run_period(case, period, new_rb, as_of)
+            if len(before["hourly"]) != len(after["hourly"]):
+                raise ValueError("规则对比要求旧/新的逐小时行数一致")
+            period_affected = 0
+            declared_delta = 0.0
+            for old_hour, new_hour in zip(before["hourly"], after["hourly"]):
+                if any(
+                    not _close(old_hour.get(field), new_hour.get(field))
+                    for field in AFFECTED_HOURLY_FIELDS
+                ):
+                    period_affected += 1
+                declared_delta += (
+                    float(new_hour.get("declared_mwh") or 0.0)
+                    - float(old_hour.get("declared_mwh") or 0.0)
+                )
+            old_exposure = float(before["strategy"]["daily"]["total_exposure_estimate_yuan"] or 0.0)
+            new_exposure = float(after["strategy"]["daily"]["total_exposure_estimate_yuan"] or 0.0)
+            exposure_delta = new_exposure - old_exposure
+            periods_out.append({
+                "case_id": case.get("case_id"),
+                "period_id": period.get("period_id"),
+                "declared_rulebook_version": period.get("rulebook_version"),
+                "old_version": before["rulebook_version"],
+                "new_version": after["rulebook_version"],
+                "hours": len(after["hourly"]),
+                "affected_hours": period_affected,
+                "declared_delta_mwh": _r(declared_delta),
+                "old_exposure_yuan": _r(old_exposure, 2),
+                "new_exposure_yuan": _r(new_exposure, 2),
+                "exposure_delta_yuan": _r(exposure_delta, 2),
+            })
+            periods += 1
+            hours += len(after["hourly"])
+            if period_affected:
+                affected_periods += 1
+            affected_hours += period_affected
+            declared_total += declared_delta
+            exposure_total += exposure_delta
+        cases_out.append({
+            "case_id": case.get("case_id"),
+            "source": str(case.get("source") or "fixture"),
+            "declared_quantile": str(case.get("declared_quantile") or "p50"),
+            "periods": periods_out,
+        })
+    return {
+        "format_version": 1,
+        "profile": "backtest_rulebook_compare",
+        "case_file": _rel_path(path),
+        "as_of": as_of,
+        "delta_direction": "new - old",
+        "old_rulebook": describe(old_rb, old_rulebook_path),
+        "new_rulebook": describe(new_rb, new_target),
+        "cases": cases_out,
+        "summary": {
+            "periods": periods,
+            "hours": hours,
+            "affected_periods": affected_periods,
+            "affected_hours": affected_hours,
+            "declared_delta_mwh": _r(declared_total),
+            "exposure_delta_yuan": _r(exposure_total, 2),
+        },
+        "limits": COMPARE_LIMITS,
+        "disclaimer": COMPARE_DISCLAIMER,
+    }
+
+
 def render_markdown(payload: dict[str, Any]) -> str:
     """由结构化结果渲染人读摘要；不含墙钟，同一输入字节稳定。"""
     lines = [
@@ -403,7 +545,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="回测 harness 默认离线档（零联网、零额度）")
     parser.add_argument("--cases", default=str(DEFAULT_CASES), help="离线 case JSON（相对仓库根）")
     parser.add_argument("--out", default=None, help="输出目录（必须在仓库内）；不填则打印 stdout")
+    parser.add_argument("--compare-with", default=None, help="旧规则文件路径（JSON，仓库相对或绝对）；启用规则对比模式")
+    parser.add_argument("--new-rulebook", default=None, help="新规则文件路径；默认当前随包 rulebook")
     args = parser.parse_args(argv)
+    if args.compare_with is not None:
+        try:
+            payload = compare_rulebooks(args.cases, args.compare_with, args.new_rulebook)
+        except (OSError, ValueError) as exc:
+            print(f"规则对比失败：{exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
     payload = evaluate(args.cases)
     markdown = render_markdown(payload)
     rendered = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)

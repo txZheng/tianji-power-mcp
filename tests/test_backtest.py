@@ -43,6 +43,8 @@ _SPEC.loader.exec_module(bt)
 CASES = ROOT / "tests" / "fixtures" / "backtest_cases.json"
 GOLDEN = ROOT / "tests" / "fixtures" / "backtest_golden.json"
 RULEBOOK = ROOT / "tests" / "fixtures" / "rulebook_shanxi_fixture.json"
+OLD_RULEBOOK = ROOT / "tests" / "fixtures" / "rulebook_shanxi_placeholder_v1.json"
+COMPARE_GOLDEN = ROOT / "tests" / "fixtures" / "backtest_rulebook_compare.golden.json"
 DOC = json.loads(CASES.read_text(encoding="utf-8"))
 
 
@@ -72,6 +74,18 @@ def _period(payload: dict, case_id: str, period_id: str) -> dict:
                 if period["period_id"] == period_id:
                     return period
     raise AssertionError(f"找不到期次 {case_id}/{period_id}")
+
+
+def _compare(old: str | Path = OLD_RULEBOOK, new: str | Path = RULEBOOK) -> dict:
+    return bt.compare_rulebooks(CASES, old, new)
+
+
+def _rulebook_variant(tmpdir: Path, name: str, mutate) -> str:
+    data = json.loads(RULEBOOK.read_text(encoding="utf-8"))
+    mutate(data)
+    path = tmpdir / name
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return str(path)
 
 
 class BacktestOfflineTest(unittest.TestCase):
@@ -151,7 +165,7 @@ class BacktestOfflineTest(unittest.TestCase):
         payload = _run()
         self.assertEqual(len(payload["groups"]), 1)
         group = payload["groups"][0]
-        self.assertEqual((group["source"], group["rulebook_version"]), ("fixture", "shanxi-placeholder-v1"))
+        self.assertEqual((group["source"], group["rulebook_version"]), ("fixture", "shanxi-provisional-v2"))
         self.assertEqual(group["hours"], 8)
         self.assertAlmostEqual(group["avg_absolute_deviation_mwh"], (0.3 * 3 + 0.4 * 3) / 8, places=6)
         self.assertAlmostEqual(group["charge_estimate_yuan"], 241.5, places=6)
@@ -160,10 +174,10 @@ class BacktestOfflineTest(unittest.TestCase):
 
         document = deepcopy(DOC)
         document["cases"][1]["source"] = "history"  # 仅分组标签，harness 仍只读 fixture
-        document["cases"][1]["periods"][1]["rulebook_version"] = "shanxi-placeholder-v1"
+        document["cases"][1]["periods"][1]["rulebook_version"] = "shanxi-provisional-v2"
         mixed = _run(document)
         self.assertEqual({(g["source"], g["rulebook_version"]) for g in mixed["groups"]},
-                         {("fixture", "shanxi-placeholder-v1"), ("history", "shanxi-placeholder-v1")})
+                         {("fixture", "shanxi-provisional-v2"), ("history", "shanxi-provisional-v2")})
         by_source = {group["source"]: group for group in mixed["groups"]}
         self.assertEqual(by_source["fixture"]["hours"], 6)
         self.assertEqual(by_source["history"]["hours"], 4)
@@ -233,6 +247,7 @@ class BacktestOfflineTest(unittest.TestCase):
         with patch("socket.socket", side_effect=AssertionError("零联网约束被触发")):
             payload = _run()
             bt.render_markdown(payload)
+            _compare()
         source = (ROOT / "scripts" / "backtest.py").read_text(encoding="utf-8")
         for forbidden in (".tjweather-rc", "urllib", "requests", "httpx", "socket", "get_history("):
             self.assertNotIn(forbidden, source)
@@ -240,8 +255,88 @@ class BacktestOfflineTest(unittest.TestCase):
         for forbidden in ("token", "api_key", "secret", ".tjweather-rc"):
             self.assertNotIn(forbidden, fixture_text.lower())
         rb = rulebook.load("shanxi", path=RULEBOOK, today="2026-12-05")
-        self.assertEqual(rb.rulebook_version, "shanxi-placeholder-v1")
+        self.assertEqual(rb.rulebook_version, "shanxi-provisional-v2")
         self.assertEqual(rb.rulebook_gaps, ())
+
+
+class BacktestCompareTest(unittest.TestCase):
+    def test_fixture_pair_summary_shape_zero_delta_and_offline(self):
+        with patch("socket.socket", side_effect=AssertionError("零联网约束被触发")):
+            payload = _compare()
+        self.assertEqual(payload["format_version"], 1)
+        self.assertEqual(payload["profile"], "backtest_rulebook_compare")
+        self.assertEqual(payload["delta_direction"], "new - old")
+        self.assertEqual(payload["old_rulebook"]["version"], "shanxi-placeholder-v1")
+        self.assertEqual(payload["new_rulebook"]["version"], "shanxi-provisional-v2")
+        summary = payload["summary"]
+        self.assertEqual(set(summary) >= {"periods", "affected_hours", "declared_delta_mwh",
+                                         "exposure_delta_yuan", "affected_periods"}, True)
+        self.assertEqual(summary["periods"], 4)
+        self.assertEqual(summary["affected_hours"], 0)
+        self.assertEqual(summary["declared_delta_mwh"], 0.0)
+        self.assertEqual(summary["exposure_delta_yuan"], 0.0)
+        self.assertEqual(summary["affected_periods"], 0)
+        for case in payload["cases"]:
+            for period in case["periods"]:
+                self.assertEqual(set(period) >= {"case_id", "period_id", "old_version",
+                                                 "new_version", "affected_hours",
+                                                 "declared_delta_mwh", "exposure_delta_yuan"}, True)
+        self.assertTrue(any("new - old" in text for text in payload["limits"]))
+        self.assertIn("不可用于正式申报", payload["disclaimer"])
+
+    def test_value_change_direction_new_minus_old(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            tmpdir = Path(tmp)
+            old = _rulebook_variant(tmpdir, "old.json", lambda d: None)
+            new = _rulebook_variant(
+                tmpdir, "new.json",
+                lambda d: d["deviation"]["excess_charge"].update(reference_price_value=400.0),
+            )
+            payload = _compare(old, new)
+        self.assertEqual(payload["summary"]["declared_delta_mwh"], 0.0)
+        self.assertGreater(payload["summary"]["affected_hours"], 0)
+        self.assertGreater(payload["summary"]["exposure_delta_yuan"], 0.0)
+
+    def test_declared_delta_sums_hourly_new_minus_old(self):
+        as_of = str(DOC.get("as_of") or "2026-12-05")
+        old_rb = rulebook.load("shanxi", path=OLD_RULEBOOK, today=as_of)
+        new_data = json.loads(RULEBOOK.read_text(encoding="utf-8"))
+        new_data["uncertainty"]["lead_time_growth_per_day"] = 0.3
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            path = Path(tmp) / "new.json"
+            path.write_text(json.dumps(new_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            new_rb = rulebook.load("shanxi", path=path, today=as_of)
+            payload = _compare(OLD_RULEBOOK, path)
+        expected = 0.0
+        for case in DOC["cases"]:
+            for period in case["periods"]:
+                before = bt.run_period(case, period, old_rb, as_of)
+                after = bt.run_period(case, period, new_rb, as_of)
+                expected += sum(
+                    float(a["declared_mwh"]) - float(b["declared_mwh"])
+                    for a, b in zip(after["hourly"], before["hourly"])
+                )
+        self.assertNotEqual(expected, 0.0)
+        self.assertAlmostEqual(payload["summary"]["declared_delta_mwh"], round(expected, 6), places=6)
+
+    def test_cli_compare_prints_deterministic_json_and_errors(self):
+        args = ["--compare-with", str(OLD_RULEBOOK), "--new-rulebook", str(RULEBOOK)]
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = bt.main(args)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(buffer.getvalue()), _compare())
+        self.assertNotIn("# 回测摘要", buffer.getvalue())
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = bt.main(["--compare-with", str(ROOT / "missing-rulebook.json")])
+        self.assertEqual(code, 2)
+        self.assertIn("规则文件", err.getvalue())
+
+    def test_compare_golden_lock(self):
+        rendered = _dump(_compare()) + "\n"
+        self.assertTrue(COMPARE_GOLDEN.is_file())
+        self.assertEqual(rendered, COMPARE_GOLDEN.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

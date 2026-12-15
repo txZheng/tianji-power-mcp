@@ -79,12 +79,12 @@
           },
           "period_id": "A1_hourly_with_actual",
           "rulebook_gaps": [],
-          "rulebook_version": "shanxi-placeholder-v1",
+          "rulebook_version": "shanxi-provisional-v2",
           "run_init": "2026-11-20T08:00+08:00",
           "source": "fixture",
           "status": "ok",
           "strategy": {
-            "content_hash": "549a87441545",
+            "content_hash": "0538d9791c27",
             "daily": {
               "estimate_note": "总敞口估算取 p50 中性档为基准，三档分列见上；估算非结算值；占位系数，不可用于正式申报",
               "p10_energy_mwh": 14.1,
@@ -288,12 +288,12 @@
           },
           "period_id": "A2_15min_with_actual",
           "rulebook_gaps": [],
-          "rulebook_version": "shanxi-placeholder-v1",
+          "rulebook_version": "shanxi-provisional-v2",
           "run_init": "2026-11-20T08:00+08:00",
           "source": "fixture",
           "status": "ok",
           "strategy": {
-            "content_hash": "549a87441545",
+            "content_hash": "0538d9791c27",
             "daily": {
               "estimate_note": "总敞口估算取 p50 中性档为基准，三档分列见上；估算非结算值；占位系数，不可用于正式申报",
               "p10_energy_mwh": 14.1,
@@ -495,12 +495,12 @@
           },
           "period_id": "B1_no_actual",
           "rulebook_gaps": [],
-          "rulebook_version": "shanxi-placeholder-v1",
+          "rulebook_version": "shanxi-provisional-v2",
           "run_init": "2026-11-20T08:00+08:00",
           "source": "fixture",
           "status": "ok",
           "strategy": {
-            "content_hash": "549a87441545",
+            "content_hash": "0538d9791c27",
             "daily": {
               "estimate_note": "总敞口估算取 p50 中性档为基准，三档分列见上；估算非结算值；占位系数，不可用于正式申报",
               "p10_energy_mwh": 9.4,
@@ -661,7 +661,7 @@
       "over_band_rate": 0.75,
       "p50_baseline_charge_yuan": 472.5,
       "periods": 3,
-      "rulebook_version": "shanxi-placeholder-v1",
+      "rulebook_version": "shanxi-provisional-v2",
       "source": "fixture"
     }
   ],

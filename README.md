@@ -2,11 +2,11 @@
 
 把天机气象 `/v2` 的预报要素，转成**面向电力资产的天气提示**，通过 [Model Context Protocol](https://modelcontextprotocol.io) 交给任意支持 MCP 的 agent 调用。
 
-不是又一个"给个坐标返回一堆数"的天气接口——它直接回答电力行业的问题：这里明天有没有大风、会不会覆冰、光伏几点被云挡住、理论出力大概多少；并在**山西电力现货盘前决策支持（规则占位版）**方向上提供当前生效规则、96 点时段表与申报/考核参数的可审计视图。
+不是又一个"给个坐标返回一堆数"的天气接口——它直接回答电力行业的问题：这里明天有没有大风、会不会覆冰、光伏几点被云挡住、理论出力大概多少；并在**山西电力现货盘前决策支持（规则 provisional，仍占位待核对）**方向上提供当前生效规则、96 点时段表与申报/考核参数的可审计视图。
 
-**口径红线：** 理论出力为演示模型，非功率预测，不声称任何预测精度；规则为占位值，不可用于正式申报。
+**口径红线：** 理论出力为演示模型，非功率预测，不声称任何预测精度；规则当前 `status=provisional`（非 `official`），142 号官方原文未取得，不可用于正式申报。
 
-> **English summary** — A Model Context Protocol server that turns TIANJI Weather `/v2` forecasts into power-sector advisories (high wind, icing, extreme temperature, heavy rain, cloud cover) plus a demonstrative theoretical power model for wind and PV. It also exposes a placeholder Shanxi day-ahead rulebook (zero quota). Python 3.10+, STDIO transport, one API request per location/window, and every result carries its trigger thresholds and data gaps.
+> **English summary** — A Model Context Protocol server that turns TIANJI Weather `/v2` forecasts into power-sector advisories (high wind, icing, extreme temperature, heavy rain, cloud cover) plus a demonstrative theoretical power model for wind and PV. It also exposes a provisional Shanxi day-ahead rulebook (zero quota, not valid for formal market declaration; official text of the 2026 No.142 revision has not been obtained). Python 3.10+, STDIO transport, one API request per location/window, and every result carries its trigger thresholds and data gaps.
 
 ---
 
@@ -17,7 +17,7 @@
 - 六类电力场景提示，按事件合并，附触发条件、证据数值、时间窗
 - 逐时要素快照（含露点、轮毂风速、风力等级等派生量）
 - 理论出力演示：风电按功率曲线（切入/额定/切出/轮毂高度/容量可调），光伏按辐照度 × 性能比 × 温度修正
-- 山西现货盘前规则视图：`get_rulebook` 展示规则版本、内容哈希、96 点时段表与申报/考核参数及逐字段 source 标注（规则占位版，零额度）
+- 山西现货盘前规则视图：`get_rulebook` 展示规则版本、内容哈希、96 点时段表与申报/考核参数及逐字段 source 标注；`compare_with` 可传本地旧规则做零额度差异对比（规则 provisional，零额度）
 - 明确的 `data_gaps` / `rulebook_gaps`：这次判定缺了哪些要素、规则是否占位或未生效，结论因此打了多少折扣
 
 **不做**：
@@ -35,7 +35,7 @@
 - **逐日汇总**：`daily_summary` 按自然日聚合出日表，首/末日不足整天会标注时段，降水按小时率求和；可附逐日理论电量（演示模型）
 - **固版输出**：`render_report` 按模板把分析固化成**字节稳定**的成稿，要点由规则生成，警示与免责位置固定（金样本测试锁格式，改格式必须升 `format_version`）
 - **额度自保护**：进程级调用预算、缓存 TTL、非法参数在发请求前拦截；每次真实请求落盘台账，`get_capability` 可查今日用量
-- **离线可测**：222 项离线测试（真实响应 fixture + 合成数据 + 规则金样本），不联网、不需要凭据；push 到 GitHub 后 CI 自动再跑一遍
+- **离线可测**：389 项离线测试（真实响应 fixture + 合成数据 + 规则金样本），不联网、不需要凭据；push 到 GitHub 后 CI 自动再跑一遍
 
 ## 安装
 
@@ -177,7 +177,7 @@ python scripts/smoke_stdio.py
 
 4. 自检（不消耗 API 额度）
    cd ~/mcp/tianji-power-mcp && .venv/bin/python scripts/smoke_stdio.py
-   应列出 8 个工具，其中包含 get_dataset、get_rulebook 与 daily_summary。
+    应列出 11 个工具，其中包含 get_dataset、get_rulebook、trading_snapshot 与 daily_summary。
 
 5. 回报：安装路径、服务名、工具列表、以及 get_capability 返回的已授权要素数量。
    注意：不要为了验证去跑 scripts/smoke_live.py，它会消耗 API 调用额度。
@@ -271,10 +271,12 @@ WorkBuddy 支持两级 MCP 配置，按需选一个：
 接好之后直接用自然语言提问，不需要记参数：
 
 - 「大同未来 3 天风光情况如何」（`render_report` 出固版成稿；要结构数据则用 `daily_summary`）
-- 「用山西规则给我一份日前交易盘前简报」（`render_report` 的 `day_ahead_trading_brief` profile；规则占位版，不可用于正式申报）
+- 「用山西规则给我一份日前交易盘前简报」（`render_report` 的 `day_ahead_trading_brief` profile；规则 provisional，不可用于正式申报）
 - 「112.55,37.87 明天有没有覆冰条件」
 - 「用切入 3、额定 13、切出 20、容量 5MW 算一下这里的理论出力」
 - 「这个点位光伏这周理论出力多少」
+- 「用仓库里那份旧规则对比一下现在这版规则变了什么」（`get_rulebook` 的 `compare_with`；零额度，只接受本地旧规则文件）
+- 「明天太原盘前快照里的负荷侧指数是什么口径？基准温度能按 26/20 算吗？」（`trading_snapshot` 的 `hdd_base_c` / `cdd_base_c`；`load_index` 为内部占位，非负荷预测）
 
 坐标格式统一为 `经度,纬度`（经度在前）。工具返回里的 `data_gaps` 请一并转述，它说明这次判定缺了哪些要素。
 
@@ -283,13 +285,29 @@ WorkBuddy 支持两级 MCP 配置，按需选一个：
 | 工具 | 用途 | 是否发请求 |
 |---|---|---|
 | `get_capability` | 已授权要素、已知不可用要素、调用预算、缓存策略 | 否 |
-| `get_rulebook` | 山西现货当前生效规则：版本 / 内容哈希 / 完整 96 点时段表 / 申报与考核参数 / 逐字段 source 标注；**占位规则，不可用于正式申报**，仅 `market="shanxi"` | 否（零额度，只读本地文件） |
+| `get_rulebook` | 山西现货当前生效规则：版本 / 内容哈希 / 完整 96 点时段表 / 申报与考核参数 / 逐字段 source 标注；`compare_with` 传本地旧规则路径时新增 `rulebook_compare`（diff + 回测摘要）；**provisional，不可用于正式申报**，仅 `market="shanxi"` | 否（零额度，只读本地文件） |
 | `get_dataset` | **唯一取数入口**，返回时段内全部已授权要素；`period` 定窗口、`fields` 投影列、`limit` 截断返回行数 | 首次 1 次 |
 | `power_weather_hint` | 六类提示，按事件合并，带触发条件与证据 | 首次 1 次 |
 | `wind_solar_snapshot` | 风电/光伏关键要素逐时快照 | 首次 1 次 |
 | `theoretical_power` | 理论出力演示，`kind="wind"` 或 `kind="pv"` | 首次 1 次 |
 | `daily_summary` | 逐日汇总：按自然日聚合成日表（首/末日标注时段、降水求和），`kind=wind/pv/both` 附逐日理论电量 | 首次 1 次，之后复用缓存 |
-| `render_report` | 固版输出：按 profile 渲染字节稳定的成稿（`three_day_outlook`：三日风光展望；`day_ahead_trading_brief`：日前交易盘前简报，规则占位版）；另有 `t_res`（默认 `1h`）与 `rulebook_version` 参数 | 首次 1 次，之后复用缓存 |
+| `render_report` | 固版输出：按 profile 渲染字节稳定的成稿（`three_day_outlook`：三日风光展望；`day_ahead_trading_brief`：日前交易盘前简报，规则 provisional）；另有 `t_res`（默认 `1h`）与 `rulebook_version` 参数 | 首次 1 次，之后复用缓存 |
+| `forecast_revision` | 零额度：本地对比最新起报与上一期快照，输出风速/辐照/理论电量 ΔMWh 与爬坡漂移；仅读本地快照、不发请求，空 Δ / 缺口原样转述 | 否 |
+| `trading_snapshot` | 按 96 点时段表聚合风光理论出力与电量，标注负电价 / 深谷高危窗口与晚高峰净负荷爬坡；可选 `hdd_base_c` / `cdd_base_c` 覆盖基准温度，返回 `load_index` 紧凑汇总（内部占位，非负荷预测）；规则 provisional，不可用于正式申报 | 首次 1 次，之后复用缓存 |
+| `get_history` | 按日期区间与起报时次返回逐时行与覆盖情况，供回测与误差统计复用；两订阅自动路由、仅 `t_res=1h`；真实调用按链接次数计费、需按次授权 | 真实取数时按链接计费（本地校验失败为 0） |
+
+### 规则状态与版本替换
+
+当前规则 `status=provisional`、`rulebook_version=shanxi-provisional-v2`、`content_hash=0538d9791c27`（文件字节 SHA-256 前 12 位）、`effective_date=2026-12-01`（占位，非官方发布日）。A 类 4 项按晋能源电力发〔2025〕260号《电力市场规则体系（V16.0）》现行公开文本 provisional 内置：15 分钟 / 96 点；现货申报价 0–1500 元/MWh（占位下限 −50 与官方冲突，已改 0）；日前申报截止 `D-1 09:30`（新能源场站 D-1 08:00 报次日 96 点功率预测曲线属另一主体与用途）；结算周期 `daily_clear_monthly_settle`（批发日清月结，零售按月另述）。晋能源电力函〔2026〕142号（V16.0 2026-04 修订）官方原文仍未取得、未复核，**142 风险保留**；B 类（官方偏差 / 超额获利回收公式重构策略）经用户拍板不纳入 0.9.0，后续单开版本；其余字段保留 internal / experience 占位并标注。`status=official` 之前，输出一律保留「占位规则，不可用于正式申报」警示。
+
+离线替换演练（零真实请求、零额度；旧规则 fixture `tests/fixtures/rulebook_shanxi_placeholder_v1.json`，新规则为当前随包 provisional）：
+
+1. 人工维护源 `rules/shanxi/rulebook.source.yaml` 逐字段替换并更新 `source_notes` / `effective_date` / `rulebook_version`；用 `scripts/rulebook_to_json.py` 转写，再跑 `.venv/bin/python scripts/rulebook_to_json.py --check` 确认两处 JSON 一致。
+2. `rulebook.diff(old, new)` 看字段级变化（`field_path` / `old` / `new` / `placeholder_changed`）；或调用 `get_rulebook(compare_with="tests/fixtures/rulebook_shanxi_placeholder_v1.json")` 看零额度的 `rulebook_compare`。
+3. `.venv/bin/python scripts/backtest.py --compare-with tests/fixtures/rulebook_shanxi_placeholder_v1.json`（新规则默认当前随包，可用 `--new-rulebook` 指定）看 `affected_hours` / `declared_delta_mwh` / `exposure_delta_yuan`。旧 fixture → 当前 provisional 的摘要为 `periods=4, hours=10, affected_hours=0, declared_delta_mwh=0.0, exposure_delta_yuan=0.0`，因策略实际使用的数值字段未变，不是对比失效。
+4. 更新受影响金样本与 `rules/shanxi/CHANGELOG.md`；规则替换只升 `rulebook_version`，不升 MCP 版本。**双人复核并取得 142 号官方原文前不得升 `official`。**
+
+**升级路径（后续规划，未实现）：** 待历史取数能力落地并确认套餐包含可用实测 / 再分析要素后，P10/P50/P90 可从当前「气象条件化经验近似」升级为基于「历史预报 − 实测」误差统计的分位数；在升级完成前，不得把 P10/P50/P90 表述为预测区间或置信区间，也不声称功率预测精度。
 
 ### 窗口怎么定：`period` 与 `hours`
 
@@ -372,6 +390,8 @@ WorkBuddy 支持两级 MCP 配置，按需选一个：
 - 理论出力是**未标定的演示模型**，实际发电量还需乘可用率、扣尾流与限电，并按现场标定
 - 光伏按水平面 GHI 计算，未做倾斜面转换（可用 `tilt_gain` 显式补偿）
 - 数据来源：中科天机气象 API，使用请遵守对应服务条款
+- 规则当前为 `provisional`（A 类按 V16.0 公开文本 provisional 内置，142 号官方原文未取得、未复核），**不可用于正式申报**；B 类偏差 / 超额获利回收公式重构不纳入 0.9.0，后续单开版本
+- `trading_snapshot.load_index` 的 HDD/CDD 基准温度与 Steadman 体感经验式为 internal / experience 占位，非官方规则、非负荷预测；任一气象要素缺测时对应派生量为 `None`，不静默补 0
 
 ## 项目结构
 
@@ -390,13 +410,13 @@ src/tianji_power_mcp/
   daily.py      逐日汇总（自然日聚合 + 可选逐日理论电量）
   render.py     固版输出（profile 注册表 + 字节稳定成稿）
   rulebook.py   规则引擎（加载/校验/占位版 rules/shanxi；get_rulebook 零额度）
-  rules/shanxi/ 山西现货占位规则（shanxi-placeholder-v1，不可用于正式申报）
+  rules/shanxi/ 山西现货规则（shanxi-provisional-v2，A 类 provisional / 142 未取得，不可用于正式申报）
   strategy.py   策略层（条件化 P10/P50/P90、考核带、敞口、判据引用）
   hints.py      提示规则引擎与事件合并
   power.py      风电理论出力（功率曲线）
   pv.py         光伏理论出力（辐照 × PR × 温度修正）
   server.py     MCP 工具定义
-tests/          222 项离线测试 + 真实响应 fixture + 固版金样本
+tests/          389 项离线测试 + 真实响应 fixture + 固版金样本
 scripts/        fetch_fixture.py（1 次额度）/ smoke_stdio.py（零额度）/ smoke_live.py（1 次额度）
 ```
 
@@ -455,11 +475,11 @@ PY
 | `src/tianji_power_mcp/__init__.py` | 运行时版本，MCP 握手时作为 `serverInfo.version` 上报 |
 | `dsh-bundles/tianji-power/package.json` | DSH 插件包的 npm 版本，与包版本保持一致 |
 
-改完代码按[语义化版本](https://semver.org/lang/zh-CN/)递增（修 bug 加第三位、加功能加第二位、不兼容升主版本），在 [CHANGELOG.md](CHANGELOG.md) 记一条，再打同名 tag（如 `v0.1.1`）。当前：**0.7.1**。
+改完代码按[语义化版本](https://semver.org/lang/zh-CN/)递增（修 bug 加第三位、加功能加第二位、不兼容升主版本），在 [CHANGELOG.md](CHANGELOG.md) 记一条，再打同名 tag（如 `v0.1.1`）。当前：**0.9.0**。
 
-从 0.6.0 到 0.7.1 依次补上规则引擎与 15min 口径、策略层与 `day_ahead_trading_brief` profile、时段表各档时间范围与敞口三档并列（format_version 2），细节见 [CHANGELOG.md](CHANGELOG.md)。
+从 0.6.0 到 0.9.0 依次补上规则引擎与 15min 口径、策略层与 `day_ahead_trading_brief` profile、时段表各档时间范围与敞口三档并列（format_version 2）、历史取数 / 预期差 / 盘前快照三工具、规则 provisional 化与 `rulebook.diff` / 回测规则对比 / 负荷侧指数，细节见 [CHANGELOG.md](CHANGELOG.md)。
 
-0.6.0 同时同步了定位文案：点位级气象提示 + 山西现货盘前决策支持（规则占位版）；理论出力仍是演示模型，非功率预测，不声称预测精度。`get_rulebook` 只读本地规则文件，零额度；规则替换只升 `rulebook_version` 并记 `rules/shanxi/CHANGELOG.md`，不升 MCP 版本。
+0.6.0 同时同步了定位文案：点位级气象提示 + 山西现货盘前决策支持（规则 provisional，占位待核对）；理论出力仍是演示模型，非功率预测，不声称预测精度。`get_rulebook` 只读本地规则文件，零额度；规则替换只升 `rulebook_version` 并记 `rules/shanxi/CHANGELOG.md`，不升 MCP 版本，可用 `compare_with` 与 `scripts/backtest.py --compare-with` 做离线差异演练。
 
 ## 许可
 

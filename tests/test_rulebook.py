@@ -55,7 +55,10 @@ class RulebookTest(unittest.TestCase):
         self.assert_reject(mutate, "status")
 
     def test_rule_06_source_placeholder_marker(self):
-        self.assert_reject(lambda d: d.update(source="来源待核对"), "source")
+        def mutate(d):
+            d["status"] = "placeholder"
+            d["source"] = "来源待核对"
+        self.assert_reject(mutate, "source")
 
     def test_rule_07_point_map_96_items(self):
         self.assert_reject(lambda d: d["time_segments"]["point_map"].pop(), "time_segments.point_map")
@@ -162,9 +165,29 @@ class RulebookTest(unittest.TestCase):
         ):
             self.assertIn(key, rb.data)
         self.assertEqual(rb.market, "shanxi")
-        self.assertEqual(rb.rulebook_version, "shanxi-placeholder-v1")
-        self.assertEqual(rb.status if hasattr(rb, "status") else rb.data["status"], "placeholder")
-        self.assertEqual(rb["declaration"]["deadline"], "D-1 10:30")
+        self.assertEqual(rb.rulebook_version, "shanxi-provisional-v2")
+        self.assertEqual(rb.status if hasattr(rb, "status") else rb.data["status"], "provisional")
+        self.assertEqual(rb["declaration"]["deadline"], "D-1 09:30")
+
+    def test_a_class_provisional_values_and_evidence(self):
+        """A 类按 V16.0 官方文本 provisional：值、条款页码、142 号风险标注同时锁定。"""
+        rb, _ = self.load_variant()
+        data = rb.data
+        self.assertEqual(data["time_segments"]["resolution_minutes"], 15)
+        self.assertEqual(data["time_segments"]["points_per_day"], 96)
+        limits = data["declaration"]["price_limits_yuan_per_mwh"]
+        self.assertEqual((limits["min"], limits["max"]), (0.0, 1500.0))
+        self.assertEqual(data["declaration"]["deadline"], "D-1 09:30")
+        self.assertEqual(data["deviation"]["settlement_cycle"], "daily_clear_monthly_settle")
+        for value in (
+            data["time_segments__source_notes"] if "time_segments__source_notes" in data else "",
+            data["declaration__source_notes"] if "declaration__source_notes" in data else "",
+        ):
+            self.assertIn("占位待核对", value)
+        deadline_note = data["declaration"]["deadline__source_notes"]
+        for token in ("V16.0", "5.4.1.1", "7.1.2.6", "08:00", "provisional", "142号未复核", "占位待核对"):
+            self.assertIn(token, deadline_note)
+        self.assertIn("双人复核前不得升 official", data["declaration"]["deadline__source_notes"])
 
     def test_point_map_expands_to_96_indexed_points(self):
         rb, _ = self.load_variant()
@@ -203,7 +226,7 @@ class RulebookTest(unittest.TestCase):
         rb3, _ = self.load_variant(extra="\n")
         self.assertNotEqual(rb1.content_hash, rb3.content_hash)
 
-    def test_diff_reports_field_old_new(self):
+    def test_diff_reports_field_path_same_status_value_change(self):
         old = fixture_data()
         new = fixture_data()
         new["deviation"]["tolerance_band_pct"] = 8.0
@@ -212,19 +235,60 @@ class RulebookTest(unittest.TestCase):
         self.assertEqual(
             changes,
             [
-                {"field": "deviation.tolerance_band_pct", "old": 5.0, "new": 8.0},
-                {"field": "station.curtailment_priority[1].priority", "old": 2, "new": 3},
+                {
+                    "field_path": "deviation.tolerance_band_pct",
+                    "old": 5.0,
+                    "new": 8.0,
+                    "placeholder_changed": False,
+                },
+                {
+                    "field_path": "station.curtailment_priority[1].priority",
+                    "old": 2,
+                    "new": 3,
+                    "placeholder_changed": False,
+                },
             ],
         )
         self.assertEqual(rulebook.diff(old, fixture_data()), [])
 
     def test_diff_accepts_rulebook_objects(self):
         rb1, _ = self.load_variant()
-        rb2, _ = self.load_variant(lambda d: d.update(rulebook_version="shanxi-placeholder-v2"))
+        rb2, _ = self.load_variant(lambda d: d.update(rulebook_version="shanxi-provisional-v3"))
         self.assertEqual(
             rulebook.diff(rb1, rb2),
-            [{"field": "rulebook_version", "old": "shanxi-placeholder-v1", "new": "shanxi-placeholder-v2"}],
+            [{
+                "field_path": "rulebook_version",
+                "old": "shanxi-provisional-v2",
+                "new": "shanxi-provisional-v3",
+                "placeholder_changed": False,
+            }],
         )
+
+    def test_diff_placeholder_to_provisional_excludes_sidecar_keys(self):
+        old_path = Path(__file__).parent / "fixtures" / "rulebook_shanxi_placeholder_v1.json"
+        changes = rulebook.diff(old_path, FIXTURE)
+        self.assertTrue(changes)
+        self.assertEqual([item["field_path"] for item in changes],
+                         sorted(item["field_path"] for item in changes))
+        for item in changes:
+            self.assertEqual(set(item), {"field_path", "old", "new", "placeholder_changed"})
+            self.assertFalse(item["field_path"].endswith(rulebook.NOTES_SUFFIX))
+        by_path = {item["field_path"]: item for item in changes}
+        self.assertIn("declaration.deadline", by_path)
+        self.assertEqual((by_path["declaration.deadline"]["old"],
+                          by_path["declaration.deadline"]["new"]),
+                         ("D-1 10:30", "D-1 09:30"))
+        self.assertTrue(by_path["declaration.deadline"]["placeholder_changed"])
+        self.assertTrue(by_path["declaration.price_limits_yuan_per_mwh.min"]["placeholder_changed"])
+        self.assertNotIn("deviation.tolerance_band_pct", by_path)
+
+    def test_diff_golden_lock(self):
+        old_path = Path(__file__).parent / "fixtures" / "rulebook_shanxi_placeholder_v1.json"
+        golden = Path(__file__).parent / "fixtures" / "rulebook_diff_summary.golden.json"
+        rendered = json.dumps(rulebook.diff(old_path, FIXTURE),
+                              ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        self.assertTrue(golden.is_file())
+        self.assertEqual(rendered, golden.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

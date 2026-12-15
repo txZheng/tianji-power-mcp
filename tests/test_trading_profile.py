@@ -303,14 +303,14 @@ class TradingServerTest(unittest.TestCase):
         )
         self.assertFalse(result["ok"])
         self.assertIn("历史版本", result["error"])
-        self.assertIn("shanxi-placeholder-v1", result["error"])
+        self.assertIn("shanxi-provisional-v2", result["error"])
 
     def test_rulebook_version_match_accepted(self):
         result = self.srv.render_report(
             LOCATION,
             period="明天",
             profile="day_ahead_trading_brief",
-            rulebook_version="shanxi-placeholder-v1",
+            rulebook_version="shanxi-provisional-v2",
         )
         self.assertTrue(result["ok"], result.get("error"))
 

@@ -423,11 +423,47 @@ def _flatten(value: Any, prefix: tuple[Any, ...] = ()) -> dict[str, Any]:
 
 
 def diff(old: Rulebook | dict[str, Any] | str | Path, new: Rulebook | dict[str, Any] | str | Path) -> list[dict[str, Any]]:
-    """返回字段级变化摘要 [{field, old, new}]，供政策漂移检测消费。"""
-    before, after = _flatten(_as_data(old)), _flatten(_as_data(new))
+    """逐字段比较，返回 [{field_path, old, new, placeholder_changed}]（设计 §6.3）。
+
+    只报变化、不判断对错；``*__source_notes`` 旁注键不单独成条，只用于判定
+    ``placeholder_changed``：旁注含 provisional / official / 占位依次归类，
+    无旁注的字段继承顶层 status。列表按 field_path 排序。
+    """
+    old_data, new_data = _as_data(old), _as_data(new)
+    old_flat, new_flat = _flatten(old_data), _flatten(new_data)
+    before = {key: value for key, value in old_flat.items() if not key.endswith(NOTES_SUFFIX)}
+    after = {key: value for key, value in new_flat.items() if not key.endswith(NOTES_SUFFIX)}
+    old_notes = {key: value for key, value in old_flat.items() if key.endswith(NOTES_SUFFIX)}
+    new_notes = {key: value for key, value in new_flat.items() if key.endswith(NOTES_SUFFIX)}
+    old_status = str(old_data.get("status") or "placeholder")
+    new_status = str(new_data.get("status") or "placeholder")
+
+    def state(notes_map: dict[str, Any], field_path: str, top_status: str) -> str:
+        value = notes_map.get(field_path + NOTES_SUFFIX)
+        if isinstance(value, str):
+            text = value
+        elif isinstance(value, (list, tuple)):
+            text = "；".join(part for part in value if isinstance(part, str))
+        else:
+            text = ""
+        if "provisional" in text:
+            return "provisional"
+        if "official" in text:
+            return "official"
+        if "占位" in text or MARKER in text:
+            return "placeholder"
+        return top_status if top_status in ("placeholder", "provisional", "official") else "placeholder"
+
     changes: list[dict[str, Any]] = []
     for field_path in sorted(set(before) | set(after)):
         old_value, new_value = before.get(field_path), after.get(field_path)
         if old_value != new_value:
-            changes.append({"field": field_path, "old": old_value, "new": new_value})
+            changes.append({
+                "field_path": field_path,
+                "old": old_value,
+                "new": new_value,
+                "placeholder_changed": (
+                    state(old_notes, field_path, old_status) != state(new_notes, field_path, new_status)
+                ),
+            })
     return changes

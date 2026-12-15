@@ -76,6 +76,45 @@ class DeriveTest(unittest.TestCase):
         self.assertAlmostEqual(derive.dew_point(5.0, 97.0), 4.56, delta=0.1)
         self.assertIsNone(derive.dew_point(None, 50.0))
 
+    def test_hdd_cdd_boundaries_none_and_base_override(self):
+        self.assertEqual(derive.hdd(15.0), 3.0)
+        self.assertEqual(derive.hdd(18.0), 0.0)
+        self.assertEqual(derive.hdd(20.0), 0.0)
+        self.assertIsNone(derive.hdd(None))
+        self.assertEqual(derive.hdd(15.0, base=20.0), 5.0)
+        self.assertEqual(derive.cdd(30.0), 4.0)
+        self.assertEqual(derive.cdd(26.0), 0.0)
+        self.assertEqual(derive.cdd(20.0), 0.0)
+        self.assertIsNone(derive.cdd(None))
+        self.assertEqual(derive.cdd(30.0, base=28.0), 2.0)
+        # 非法/非有限输入返回 None，不静默变 0
+        for bad in (float("nan"), float("inf"), True, "25"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(derive.hdd(bad))
+                self.assertIsNone(derive.cdd(bad))
+        self.assertIsNone(derive.hdd(15.0, base=float("nan")))
+        self.assertIsNone(derive.cdd(30.0, base=True))
+
+    def test_apparent_temperature_known_value_none_and_monotonic(self):
+        # t2m=25, rh2m=50 → Magnus 露点 13.8515836℃，水汽压 15.8010042 hPa；
+        # AT = 25 + 0.33*15.8010042 - 0.70*2 - 4 = 24.8143313780775℃
+        at = derive.apparent_temperature(25.0, 50.0, 2.0)
+        self.assertAlmostEqual(at, 24.8143313780775, delta=1e-9)
+        self.assertAlmostEqual(
+            derive.apparent_temperature(25.0, 50.0, 0.0), at + 1.4, delta=1e-9
+        )
+        self.assertIsNone(derive.apparent_temperature(None, 50.0, 2.0))
+        self.assertIsNone(derive.apparent_temperature(25.0, None, 2.0))
+        self.assertIsNone(derive.apparent_temperature(25.0, 50.0, None))
+        for bad in (float("nan"), float("inf"), True):
+            with self.subTest(bad=bad):
+                self.assertIsNone(derive.apparent_temperature(bad, 50.0, 2.0))
+                self.assertIsNone(derive.apparent_temperature(25.0, bad, 2.0))
+                self.assertIsNone(derive.apparent_temperature(25.0, 50.0, bad))
+        # 风速增大，体感温度单调下降（无辐射/服装修正）
+        values = [derive.apparent_temperature(25.0, 50.0, w) for w in (0, 2, 5, 12)]
+        self.assertEqual(values, sorted(values, reverse=True))
+
     def test_beaufort_boundaries(self):
         self.assertEqual(derive.beaufort_level(10.7), 5)
         self.assertEqual(derive.beaufort_level(10.8), 6)

@@ -234,7 +234,7 @@
       "window": "17:00-21:00",
       "shift_alert_minutes": 30.0,
       "rule": "risk_flags.evening_ramp_window",
-      "proxy": "负荷侧指数未实现（0.9.0），以风光理论出力最陡下降替代净负荷爬坡；占位规则",
+      "proxy": "load_index 仅作背景、不替代净负荷爬坡；无净负荷实测，仍以风光理论出力最陡下降作占位替代；占位规则",
       "placeholder": true,
       "source": "占位规则，待核对"
     }
@@ -385,13 +385,30 @@
       "trigger": "无上一期起报快照，爬坡漂移告警未计算（占位规则）"
     }
   ],
-  "rulebook_version": "shanxi-placeholder-v1",
-  "content_hash": "78cdb7f8188b",
+  "rulebook_version": "shanxi-provisional-v2",
+  "content_hash": "02c0cd736334",
   "content_hash_basis": "canonical_json",
-  "load_index": null,
+  "load_index": {
+    "points": 96,
+    "step_hours": 0.25,
+    "hdd_base_c": 18.0,
+    "cdd_base_c": 26.0,
+    "hdd_mean_c": 0.0,
+    "cdd_mean_c": 0.0,
+    "hdd_degree_hours": 0.0,
+    "cdd_degree_hours": 0.0,
+    "apparent_temperature_c": {
+      "mean": 22.189331,
+      "min": 17.814331,
+      "max": 24.814331
+    },
+    "placeholder": true,
+    "source": "internal/experience 占位待核对：load_index 基准温度与 Steadman 体感经验式均为内部占位，非官方规则、非负荷预测",
+    "note": "96 点均值与度时累计=Σ逐点值×step_hours；HDD/CDD 由逐点 t2m 与基准温度之差算得，体感温度为 Steadman 经验式（由露点反推水汽压），无辐射与服装修正，仅叙事辅助，不声称人体舒适度或负荷预测；基准温度与系数占位待核对"
+  },
   "data_gaps": [],
   "rulebook_gaps": [
-    "负荷侧指数未实现（排期 0.9.0）"
+    "load_index 基准/体感经验式为内部占位，非官方规则、非负荷预测（占位待核对）"
   ],
   "disclaimer": "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准（占位待核对）",
   "quantile_caveat": "经验近似，非统计分位数；上游无集合预报",

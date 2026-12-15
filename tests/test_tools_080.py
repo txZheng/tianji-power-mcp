@@ -210,7 +210,11 @@ class TradingSnapshotToolTest(unittest.TestCase):
         data = out["data"]
         self.assertEqual(len(data["segments"]), 5)
         self.assertEqual(set(data["flags"]), {"negative_price_windows", "deep_valley_windows", "evening_peak_ramp"})
-        self.assertIsNone(data["load_index"])
+        self.assertEqual(data["load_index"]["points"], 96)
+        self.assertEqual(data["load_index"]["step_hours"], 0.25)
+        self.assertEqual(data["load_index"]["hdd_base_c"], 18.0)
+        self.assertEqual(data["load_index"]["cdd_base_c"], 26.0)
+        self.assertTrue(data["load_index"]["placeholder"])
         # 用户拍板（2026-12-05）：各分辨率独立计算，不要求跨分辨率守恒——
         # 默认 1h 行线性重建后总量实测 46.422457837301586 MWh（原生 15min 口径为
         # 52.175，差 -11.0%）。此处改锁新实测值（rel_tol=1e-9 仅容跨版本浮点尾差），
@@ -475,7 +479,7 @@ class ExistingToolGuardTest(unittest.TestCase):
             list(inspect.signature(srv.trading_snapshot).parameters),
             [
                 "location", "period", "t_res", "capacity_mw", "pr", "tilt_gain",
-                "hub_height", "curve", "rulebook_version",
+                "hub_height", "curve", "rulebook_version", "hdd_base_c", "cdd_base_c",
             ],
         )
         self.assertEqual(inspect.signature(srv.trading_snapshot).parameters["t_res"].default, "1h")
@@ -493,6 +497,17 @@ class ExistingToolGuardTest(unittest.TestCase):
         self.assertIn("data_gaps", tool.description)
         self.assertIn("原样转述", tool.description)
         self.assertIn("禁止自行计算", tool.description)
+
+    def test_get_rulebook_signature_and_compare_description(self):
+        self.assertEqual(
+            list(inspect.signature(srv.get_rulebook).parameters),
+            ["market", "compare_with"],
+        )
+        self.assertEqual(inspect.signature(srv.get_rulebook).parameters["market"].default, "shanxi")
+        self.assertEqual(inspect.signature(srv.get_rulebook).parameters["compare_with"].default, "")
+        tool = srv.server._tool_manager.get_tool("get_rulebook")
+        for token in ("占位规则", "零额度", "compare_with"):
+            self.assertIn(token, tool.description)
 
 
 if __name__ == "__main__":

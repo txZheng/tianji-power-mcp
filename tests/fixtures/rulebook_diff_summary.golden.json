@@ -1,0 +1,56 @@
+[
+  {
+    "field_path": "declaration.deadline",
+    "new": "D-1 09:30",
+    "old": "D-1 10:30",
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "declaration.price_limits_yuan_per_mwh.min",
+    "new": 0.0,
+    "old": -50.0,
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "deviation.settlement_cycle",
+    "new": "daily_clear_monthly_settle",
+    "old": "monthly",
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "load_index.apparent_temp_note",
+    "new": "experience，经验式，无辐射与服装修正；仅叙事辅助，非负荷预测（占位待核对）",
+    "old": "经验式，无辐射与服装修正；仅叙事辅助，非负荷预测（占位待核对）",
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "rulebook_version",
+    "new": "shanxi-provisional-v2",
+    "old": "shanxi-placeholder-v1",
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "source",
+    "new": "晋能源电力发〔2025〕260号《电力市场规则体系（V16.0）》；通知页 https://nyj.shanxi.gov.cn/zfxxgk/fdzdgknr/sjwj/202601/t20260126_10048484.shtml ；官方 PDF https://nyj.shanxi.gov.cn/zfxxgk/fdzdgknr/sjwj/202601/P020260126580126975301.pdf ；A 类 provisional（占位待核对）；142号原文未取得、未复核；非 official，不可用于正式申报",
+    "old": "占位规则，待核对；建议渠道：山西电力交易中心平台现货实施细则/考核细则/结算细则类文件",
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "source_notes[0]",
+    "new": "A 类字段按 V16.0 官方文本 provisional（占位待核对）；142号原文未取得、未复核；双人复核前不得升 official；不可用于正式申报",
+    "old": "全部字段均为占位值，禁止用于正式申报（占位待核对）",
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "source_notes[1]",
+    "new": "其余字段保留 internal/experience 占位（占位待核对），不得当作官方规则；effective_date 仍为占位值",
+    "old": "拿到官方文本后逐字段替换并更新 status / effective_date / rulebook_version（占位待核对）",
+    "placeholder_changed": true
+  },
+  {
+    "field_path": "status",
+    "new": "provisional",
+    "old": "placeholder",
+    "placeholder_changed": false
+  }
+]

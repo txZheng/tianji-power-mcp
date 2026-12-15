@@ -1,0 +1,107 @@
+{
+  "as_of": "2026-12-05",
+  "case_file": "tests/fixtures/backtest_cases.json",
+  "cases": [
+    {
+      "case_id": "wind_p10_declare",
+      "declared_quantile": "p10",
+      "periods": [
+        {
+          "affected_hours": 0,
+          "case_id": "wind_p10_declare",
+          "declared_delta_mwh": 0.0,
+          "declared_rulebook_version": "shanxi-provisional-v2",
+          "exposure_delta_yuan": 0.0,
+          "hours": 3,
+          "new_exposure_yuan": 68.25,
+          "new_version": "shanxi-provisional-v2",
+          "old_exposure_yuan": 68.25,
+          "old_version": "shanxi-placeholder-v1",
+          "period_id": "A1_hourly_with_actual"
+        },
+        {
+          "affected_hours": 0,
+          "case_id": "wind_p10_declare",
+          "declared_delta_mwh": 0.0,
+          "declared_rulebook_version": "shanxi-provisional-v2",
+          "exposure_delta_yuan": 0.0,
+          "hours": 3,
+          "new_exposure_yuan": 68.25,
+          "new_version": "shanxi-provisional-v2",
+          "old_exposure_yuan": 68.25,
+          "old_version": "shanxi-placeholder-v1",
+          "period_id": "A2_15min_with_actual"
+        }
+      ],
+      "source": "fixture"
+    },
+    {
+      "case_id": "p50_no_actual_proxy",
+      "declared_quantile": "p50",
+      "periods": [
+        {
+          "affected_hours": 0,
+          "case_id": "p50_no_actual_proxy",
+          "declared_delta_mwh": 0.0,
+          "declared_rulebook_version": "shanxi-provisional-v2",
+          "exposure_delta_yuan": 0.0,
+          "hours": 2,
+          "new_exposure_yuan": 0.0,
+          "new_version": "shanxi-provisional-v2",
+          "old_exposure_yuan": 0.0,
+          "old_version": "shanxi-placeholder-v1",
+          "period_id": "B1_no_actual"
+        },
+        {
+          "affected_hours": 0,
+          "case_id": "p50_no_actual_proxy",
+          "declared_delta_mwh": 0.0,
+          "declared_rulebook_version": "shanxi-placeholder-v9-missing",
+          "exposure_delta_yuan": 0.0,
+          "hours": 2,
+          "new_exposure_yuan": 0.0,
+          "new_version": "shanxi-provisional-v2",
+          "old_exposure_yuan": 0.0,
+          "old_version": "shanxi-placeholder-v1",
+          "period_id": "B2_rulebook_gap"
+        }
+      ],
+      "source": "fixture"
+    }
+  ],
+  "delta_direction": "new - old",
+  "disclaimer": "理论出力为演示模型，非功率预测；申报参考基于占位规则，不可用于正式申报，须以交易中心正式规则为准。回测电费为估算非结算值，仅描述该样本上的计算结果。规则对比不判断规则对错，也不声称策略有效性。",
+  "format_version": 1,
+  "limits": [
+    "结论仅描述在该样本上的计算结果（离线 fixture）；不输出胜率、不做参数寻优、不声称策略有效性",
+    "偏差考核对账按小时口径；15min 输入先聚合到小时；96 点亚小时形态仅作参考并标注「插值重建」",
+    "实况缺失以 P50 作代理并标 actual_proxy: true；代理样本偏差按构造为 0，不得据此判断策略效果",
+    "规则与系数全部占位待核对；电费为估算非结算值，不可用于正式申报",
+    "指标按 rulebook_version 分组、按来源（fixture / history）分列、不混算；真实历史档本版未实现",
+    "规则对比的差值方向统一为 new - old；只量化该样本上的口径变化，不判断规则对错",
+    "对比模式对每期显式使用旧/新规则文件，不读 case.rulebook_files 映射，也不回填当前规则"
+  ],
+  "new_rulebook": {
+    "effective_date": "2026-12-01",
+    "hash": "0538d9791c27",
+    "path": "tests/fixtures/rulebook_shanxi_fixture.json",
+    "status": "provisional",
+    "version": "shanxi-provisional-v2"
+  },
+  "old_rulebook": {
+    "effective_date": "2026-12-01",
+    "hash": "549a87441545",
+    "path": "tests/fixtures/rulebook_shanxi_placeholder_v1.json",
+    "status": "placeholder",
+    "version": "shanxi-placeholder-v1"
+  },
+  "profile": "backtest_rulebook_compare",
+  "summary": {
+    "affected_hours": 0,
+    "affected_periods": 0,
+    "declared_delta_mwh": 0.0,
+    "exposure_delta_yuan": 0.0,
+    "hours": 10,
+    "periods": 4
+  }
+}
