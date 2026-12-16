@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+## [0.9.1] - 2026-12-16
+
+### 修复
+
+- fix(history): 移除已作废的历史 `timeEnd ≥ 链路锚点 +16h` 本地最小终点校验（2026-12-16）。服务端已放开该限制：前置真实复测 2 次历史链接调用均 `code=200`、2 行、`links=1` / `actual_calls=1`——08 锚 `baseTime=2026121508` + `timeStart=202612152200`（+14h）/ `timeEnd=202612152300`（+15h）→ `22:00`–`23:00`；20 锚 `baseTime=2026121520` + `202612160600`（+10h）/ `202612160700`（+11h）→ 次日 `06:00`–`07:00`（比旧下界 `202612161200` 早 5h 且跨日）。`src/tianji_power_mcp/history.py` 删除 `TIME_WINDOW_MIN_END_OFFSET_HOURS` / `validate_time_window_availability()` / 多锚点最严格终点校验及旧注释；`time_start` / `time_end` 仍原样透传，缓存键、链接网格、计费与历史台账不变。`server.py` 无需改动：12 位 `yyyyMMddHHmm` 格式、日历合法性、start≤end 与非法值 fail-fast 全部保留，工具签名与行为不变。先写 3 条新测试确认红（旧 +16h 文案）后实现转绿；4 条旧拒绝断言改为透传、删除 1 条旧多锚点严格拒绝测试；全量离线 `.venv/bin/python -m unittest discover -s tests -t .` → 389 → **391 项 OK**。文档同步：`docs/CONVERSATION_TESTS.md` CT-012 / CT-016 / §3.1–3.4；`HANDOFF.md` §9 加 superseded 注记、§11 口径更新、新增 §13；`scripts/probe_history_confirm.py` 仅加历史注记。三处 MCP 版本由 0.9.0 升至 **0.9.1**；发布过程零真实天机 API 请求（服务端放开的前置真实复测 2 次属修复工单，证据见本地 HANDOFF §13）。**未确认**：新下界具体值、`hist_sub_id2`、更早 `timeEnd`、仅传 `timeEnd` 的组合均未实测，不外推；CT 用例未做 WorkBuddy 真机对话复测。
+
 ## [0.9.0] - 2026-12-15
 
 ### 规则调研（第二轮，只读、零真实 API 请求）

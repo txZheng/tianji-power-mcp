@@ -35,7 +35,7 @@
 - **逐日汇总**：`daily_summary` 按自然日聚合出日表，首/末日不足整天会标注时段，降水按小时率求和；可附逐日理论电量（演示模型）
 - **固版输出**：`render_report` 按模板把分析固化成**字节稳定**的成稿，要点由规则生成，警示与免责位置固定（金样本测试锁格式，改格式必须升 `format_version`）
 - **额度自保护**：进程级调用预算、缓存 TTL、非法参数在发请求前拦截；每次真实请求落盘台账，`get_capability` 可查今日用量
-- **离线可测**：389 项离线测试（真实响应 fixture + 合成数据 + 规则金样本），不联网、不需要凭据；push 到 GitHub 后 CI 自动再跑一遍
+- **离线可测**：391 项离线测试（真实响应 fixture + 合成数据 + 规则金样本），不联网、不需要凭据；push 到 GitHub 后 CI 自动再跑一遍
 
 ## 安装
 
@@ -416,7 +416,7 @@ src/tianji_power_mcp/
   power.py      风电理论出力（功率曲线）
   pv.py         光伏理论出力（辐照 × PR × 温度修正）
   server.py     MCP 工具定义
-tests/          389 项离线测试 + 真实响应 fixture + 固版金样本
+tests/          391 项离线测试 + 真实响应 fixture + 固版金样本
 scripts/        fetch_fixture.py（1 次额度）/ smoke_stdio.py（零额度）/ smoke_live.py（1 次额度）
 ```
 
@@ -475,7 +475,7 @@ PY
 | `src/tianji_power_mcp/__init__.py` | 运行时版本，MCP 握手时作为 `serverInfo.version` 上报 |
 | `dsh-bundles/tianji-power/package.json` | DSH 插件包的 npm 版本，与包版本保持一致 |
 
-改完代码按[语义化版本](https://semver.org/lang/zh-CN/)递增（修 bug 加第三位、加功能加第二位、不兼容升主版本），在 [CHANGELOG.md](CHANGELOG.md) 记一条，再打同名 tag（如 `v0.1.1`）。当前：**0.9.0**。
+改完代码按[语义化版本](https://semver.org/lang/zh-CN/)递增（修 bug 加第三位、加功能加第二位、不兼容升主版本），在 [CHANGELOG.md](CHANGELOG.md) 记一条，再打同名 tag（如 `v0.1.1`）。当前：**0.9.1**。
 
 从 0.6.0 到 0.9.0 依次补上规则引擎与 15min 口径、策略层与 `day_ahead_trading_brief` profile、时段表各档时间范围与敞口三档并列（format_version 2）、历史取数 / 预期差 / 盘前快照三工具、规则 provisional 化与 `rulebook.diff` / 回测规则对比 / 负荷侧指数，细节见 [CHANGELOG.md](CHANGELOG.md)。
 
